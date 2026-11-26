@@ -9,6 +9,24 @@ bun install
 bun dev
 ```
 
+## Desktop verification regression
+
+From the repository root, run this after installing dependencies:
+
+```bash
+bun run test:desktop-verification
+```
+
+The smoke test launches the real Electron developer build, creates two Git worktrees, and checks that a
+linked worktree can reuse a saved template while keeping its delivery checklist separate. It checks
+repository task import and command execution from the confirmed subdirectory. A second OpenCode
+service on loopback exercises cancelling and confirming a remote directory change while retaining the
+session ID and history.
+
+The test uses Playwright through Electron's debugging port. It requires Git, a display, and the same
+Bun and Node setup as developer mode. Each run writes its isolated profiles, fixture, and diagnostic
+logs under the repository's `tmp/desktop-verify-*` directory.
+
 ## Build
 
 `bun run build` prepares `resources/` (icons, metainfo and the bundled CLI) and builds the app into `out/`.
