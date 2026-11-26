@@ -392,6 +392,32 @@ export type ConfigModelReasoning =
 
 export type ConfigShellOption = { path: string; name: string; acceptable: boolean }
 
+export type ConfigCustomProviderProfile = {
+  id: string
+  name: string
+  baseURL: string
+  models: Array<string>
+  hasAPIKey: boolean
+  protocol?: "chatCompletions" | "responses"
+}
+
+export type ConfigCustomProviderProbeResult =
+  | { type: "models"; models: Array<string> }
+  | { type: "test"; text: string }
+  | {
+      type: "error"
+      reason: "authentication" | "forbidden" | "notFound" | "rateLimit" | "response" | "timeout" | "network" | "http"
+      status?: number
+      detail?: string
+    }
+
+export type DevelopmentEnvironmentCommand = {
+  kind: "startup" | "check"
+  script: string
+  command: string
+  preview?: string
+}
+
 export type LocationPublicRef = { directory: AbsolutePath }
 
 export type FileSystemWrite = { path: AbsolutePath }
@@ -1021,7 +1047,7 @@ export type ArtifactInfo = {
   time: ArtifactTime
 }
 
-export type VcsInfo = { provider?: string; branch: VcsBranch }
+export type VcsInfo = { provider?: string; branch: VcsBranch; revision?: string }
 
 export type WebSearchProvider = { id: WebSearchID; name: string }
 
@@ -1034,6 +1060,20 @@ export type ConfigModelCapabilities = {
   output?: Array<string>
   temperature?: boolean
   reasoning?: ConfigModelReasoning
+}
+
+export type DevelopmentEnvironmentInfo = {
+  directory: AbsolutePath
+  platform: "darwin" | "win32" | "linux" | "other"
+  shell: string
+  tools: Array<{ name: string; available: boolean }>
+  stacks: Array<"javascript" | "python">
+  manifest: "absent" | "unreadable" | "ready"
+  packageManager?: { name: string; version?: string; source?: string }
+  conflictingManagers: Array<string>
+  requirements: Array<{ name: string; version: string; source: string }>
+  instructions: Array<string>
+  commands: Array<DevelopmentEnvironmentCommand>
 }
 
 export type SessionMessageLocationSwitched = {
@@ -4925,7 +4965,10 @@ export type VcsInitInput = {
 
 export type VcsInitOutput = void
 
-export type VcsGetInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
+export type VcsGetInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly includeRevision?: "true" | undefined
+}
 
 export type VcsGetOutput = { location: LocationPublicRef; data: VcsInfo }
 
@@ -5001,9 +5044,46 @@ export type ConfigGetOutput = Array<ConfigEntry>
 
 export type ConfigShellsOutput = Array<ConfigShellOption>
 
-export type ExperimentalConfigUpdateInput = { readonly shell: string | null }
+export type ExperimentalConfigUpdateInput = {
+  readonly shell?: string | null | undefined
+  readonly customProvider?:
+    | {
+        readonly id: string
+        readonly name: string
+        readonly baseURL: string
+        readonly models: readonly [string, ...Array<string>]
+        readonly protocol?: "chatCompletions" | "responses"
+        readonly apiKey?: string
+        readonly edit?: boolean
+      }
+    | undefined
+}
 
 export type ExperimentalConfigUpdateOutput = void
+
+export type ExperimentalConfigCustomProvidersOutput = Array<ConfigCustomProviderProfile>
+
+export type ExperimentalConfigProbeCustomProviderInput = {
+  readonly id: string
+  readonly baseURL: string
+  readonly apiKey?: string | undefined
+  readonly useSavedKey?: boolean | undefined
+  readonly action: "models" | "test"
+  readonly protocol?: "chatCompletions" | "responses" | undefined
+  readonly modelID?: string | undefined
+}
+
+export type ExperimentalConfigProbeCustomProviderOutput = ConfigCustomProviderProbeResult
+
+export type ExperimentalConfigTestSavedCustomProviderInput = { readonly id: string; readonly modelID: string }
+
+export type ExperimentalConfigTestSavedCustomProviderOutput = ConfigCustomProviderProbeResult
+
+export type ExperimentalConfigDevelopmentEnvironmentInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalConfigDevelopmentEnvironmentOutput = DevelopmentEnvironmentInfo
 
 /** @deprecated Use `ExperimentalSessionStatsInput`. Removed in the next minor. */
 export type SessionStatsInput = ExperimentalSessionStatsInput

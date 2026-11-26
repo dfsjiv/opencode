@@ -9,6 +9,7 @@ import { BackgroundServiceMachine } from "./background-service-machine"
 import { cleanStages } from "./cli-stages"
 import { keptStages, serviceVersion, shouldRetryEnsure } from "./cli-version"
 import { DesktopCli } from "./desktop-cli"
+import { isolatedServicePort } from "./isolated-port"
 import { SidecarCredentials } from "./sidecar-credentials"
 import { takeSidecarProbe } from "./sidecar-probe"
 
@@ -62,13 +63,12 @@ const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: Background
     setup.client.Service.ensure({
       file: setup.file,
       version,
-      // A fixed port makes a second contender fail to bind and back off; port 0 never collides, so two
-      // services could boot against the same database.
+      // All contenders for a profile use the same port, so only one of them can open its database.
       command: [
         ...setup.cli.command,
         "serve",
         "--service",
-        ...(setup.isolated ? ["--hostname", "0.0.0.0", "--port", String(0x0c0c)] : []),
+        ...(setup.isolatedPort !== undefined ? ["--hostname", "0.0.0.0", "--port", String(setup.isolatedPort)] : []),
       ],
       onStart: (reason, previousVersion) =>
         runFork(Effect.logInfo("v2 CLI background service starting", { reason, previousVersion })),
@@ -106,7 +106,9 @@ const prepare = Effect.fn("BackgroundService.prepare")(function* (mode: Backgrou
   const cli = yield* desktopCli.resolve
   const version = reuse ? undefined : serviceVersion({ channel: CHANNEL, isolated, mode, version: cli.version })
 
-  if (isolated) process.env.XDG_STATE_HOME = app.getPath("userData")
+  const userData = app.getPath("userData")
+  const isolatedPort = isolated ? isolatedServicePort(userData, process.env.OPENCODE_DESKTOP_DEV_PORT) : undefined
+  if (isolated) process.env.XDG_STATE_HOME = userData
   const client = yield* Effect.promise(() => import("@opencode/client/service"))
 
   const reuseFile = reuse ? process.env.OPENCODE_DESKTOP_REUSE_SERVICE_FILE || undefined : undefined
@@ -121,7 +123,7 @@ const prepare = Effect.fn("BackgroundService.prepare")(function* (mode: Backgrou
         )
       : undefined
 
-  return { cli, client, file, isolated, version }
+  return { cli, client, file, isolated, isolatedPort, version }
 })
 
 const adopt = Effect.fn("BackgroundService.adopt")(function* (
@@ -133,8 +135,6 @@ const adopt = Effect.fn("BackgroundService.adopt")(function* (
 
   if (service.auth?.type !== "basic") throw new Error("V2 CLI background service did not provide authentication")
   const url = new URL(service.url)
-
-  if (url.hostname === "0.0.0.0") url.hostname = "127.0.0.1"
 
   const runningVersion = yield* fs.readFileString(setup.file ?? setup.client.fallback()).pipe(
     Effect.map(

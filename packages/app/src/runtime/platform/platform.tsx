@@ -45,6 +45,10 @@ type PlatformBase = {
   /** Open an authentication page, reporting whether the browser could be launched. */
   openBrowser?(url: string): Promise<boolean>
 
+  /** Check a local preview port or wait for an HTTP response from the desktop host. */
+  capturePreview?(url: string, signal: AbortSignal): Promise<{ image: string; diagnostics: readonly string[] } | null>
+  probePreview?(url: string, mode: "port" | "http", signal: AbortSignal): Promise<boolean>
+
   /** Open a local path in a local app (desktop only) */
   openPath?(path: string, app?: string): Promise<void>
 

@@ -42,6 +42,8 @@ import { SessionHeaderSpacer } from "@/session/header/session-header"
 import { SessionHeaderGap } from "@/session/header/drag-area"
 import { SessionWorkingIndicator } from "@/session/header/session-working-indicator"
 import type { BlockingTask } from "@/session/requests/background"
+import { diagnosticProtocol } from "../run-diagnostic"
+import { RunDiagnostic } from "./run-diagnostic"
 
 type SessionBackground = {
   blocking: Accessor<BlockingTask[]>
@@ -335,6 +337,51 @@ function MessageTimelineView(
       }
     },
     actions: props.actions,
+    runDiagnostic: (messageID: Accessor<string>, kind: "retry" | "failure") => {
+      const assistant = createMemo(() =>
+        projection
+          .assistantMessagesByParent()
+          .get(messageID())
+          ?.findLast((item) => (kind === "retry" ? !!item.retry : !!item.error)),
+      )
+      return (
+        <Show when={assistant()}>
+          {(message) => {
+            const ref = () => message().model
+            const scope = () => ({ directory: sessionDirectory() })
+            const provider = () => data.location.provider.list(scope())?.find((item) => item.id === ref().providerID)
+            const model = () =>
+              data.location.model
+                .list(scope())
+                ?.find((item) => item.id === ref().id && item.providerID === ref().providerID)
+            const error = () => (kind === "retry" ? message().retry?.error : message().error)
+            const active = () => projection.activeMessageID() === messageID()
+            return (
+              <Show when={error()}>
+                {(failure) => (
+                  <RunDiagnostic
+                    assistant={message()}
+                    error={failure()}
+                    retry={kind === "retry" ? message().retry : undefined}
+                    providerName={provider()?.name}
+                    protocol={diagnosticProtocol(model()?.package ?? provider()?.package)}
+                    stop={
+                      kind === "retry" && active()
+                        ? async (signal) => {
+                            const id = sessionID()
+                            if (id && active())
+                              await server.ctx.sdk.api.session.interrupt({ sessionID: id, resume: true }, { signal })
+                          }
+                        : undefined
+                    }
+                  />
+                )}
+              </Show>
+            )
+          }}
+        </Show>
+      )
+    },
     timelineDetail: props.data.timelineDetail,
     disclosure: virtualized.disclosure,
     centered: () => props.centered,

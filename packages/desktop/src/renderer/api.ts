@@ -54,6 +54,8 @@ export const api: ElectronAPI = {
   saveFile: (opts, content) => invoke("FilesSaveFile", { options: opts, content }),
   openExternal: (url) => send("FilesOpenExternal", { url }),
   openBrowser: (url) => invoke("FilesOpenBrowser", { url }),
+  capturePreview: (url, signal) => cancellable("FilesPreviewCapture", { url }, signal),
+  probePreview: (url, mode, signal) => cancellable("FilesPreviewProbe", { url, mode }, signal),
   openPath: (path, app) => invoke("FilesOpenPath", { path, application: app }).then((value) => value ?? undefined),
   revealPath: (path) => invoke("FilesRevealPath", { path }),
   readClipboardImage: () =>

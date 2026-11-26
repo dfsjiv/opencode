@@ -329,6 +329,13 @@ import type {
   ConfigShellsOutput,
   ExperimentalConfigUpdateInput,
   ExperimentalConfigUpdateOutput,
+  ExperimentalConfigCustomProvidersOutput,
+  ExperimentalConfigProbeCustomProviderInput,
+  ExperimentalConfigProbeCustomProviderOutput,
+  ExperimentalConfigTestSavedCustomProviderInput,
+  ExperimentalConfigTestSavedCustomProviderOutput,
+  ExperimentalConfigDevelopmentEnvironmentInput,
+  ExperimentalConfigDevelopmentEnvironmentOutput,
 } from "../api/api.js"
 import { ClientError } from "./client-error.js"
 
@@ -1919,7 +1926,9 @@ const EndpointVcsInit = (raw: RawClient["server.vcs"]) => (input?: VcsInitInput)
 
 const EndpointVcsGet = (raw: RawClient["server.vcs"]) => (input?: VcsGetInput) =>
   preserveEffect<VcsGetOutput>()(
-    raw["vcs.get"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
+    raw["vcs.get"]({ query: { location: input?.["location"], includeRevision: input?.["includeRevision"] } }).pipe(
+      Effect.mapError(mapClientError),
+    ),
   )
 
 const EndpointVcsBase = (raw: RawClient["server.vcs"]) => (input?: VcsBaseInput) =>
@@ -2028,13 +2037,56 @@ const adaptGroupConfig = (raw: RawClient["server.config"]) => ({
   shells: EndpointConfigShells(raw),
 })
 
-const EndpointExperimentalConfigUpdate = (raw: RawClient["server.config"]) => (input: ExperimentalConfigUpdateInput) =>
+const EndpointExperimentalConfigUpdate = (raw: RawClient["server.config"]) => (input?: ExperimentalConfigUpdateInput) =>
   preserveEffect<ExperimentalConfigUpdateOutput>()(
-    raw["config.update"]({ payload: { shell: input["shell"] } }).pipe(Effect.mapError(mapClientError)),
+    raw["config.update"]({ payload: { shell: input?.["shell"], customProvider: input?.["customProvider"] } }).pipe(
+      Effect.mapError(mapClientError),
+    ),
   )
+
+const EndpointExperimentalConfigCustomProviders = (raw: RawClient["server.config"]) => () =>
+  preserveEffect<ExperimentalConfigCustomProvidersOutput>()(
+    raw["config.customProviders"]({}).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalConfigProbeCustomProvider =
+  (raw: RawClient["server.config"]) => (input: ExperimentalConfigProbeCustomProviderInput) =>
+    preserveEffect<ExperimentalConfigProbeCustomProviderOutput>()(
+      raw["config.probeCustomProvider"]({
+        payload: {
+          id: input["id"],
+          baseURL: input["baseURL"],
+          apiKey: input["apiKey"],
+          useSavedKey: input["useSavedKey"],
+          action: input["action"],
+          protocol: input["protocol"],
+          modelID: input["modelID"],
+        },
+      }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalConfigTestSavedCustomProvider =
+  (raw: RawClient["server.config"]) => (input: ExperimentalConfigTestSavedCustomProviderInput) =>
+    preserveEffect<ExperimentalConfigTestSavedCustomProviderOutput>()(
+      raw["config.testSavedCustomProvider"]({ payload: { id: input["id"], modelID: input["modelID"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
+const EndpointExperimentalConfigDevelopmentEnvironment =
+  (raw: RawClient["server.config"]) => (input?: ExperimentalConfigDevelopmentEnvironmentInput) =>
+    preserveEffect<ExperimentalConfigDevelopmentEnvironmentOutput>()(
+      raw["config.developmentEnvironment"]({ query: { location: input?.["location"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
 
 const adaptGroupExperimentalConfig = (raw: RawClient["server.config"]) => ({
   update: EndpointExperimentalConfigUpdate(raw),
+  customProviders: EndpointExperimentalConfigCustomProviders(raw),
+  probeCustomProvider: EndpointExperimentalConfigProbeCustomProvider(raw),
+  testSavedCustomProvider: EndpointExperimentalConfigTestSavedCustomProvider(raw),
+  developmentEnvironment: EndpointExperimentalConfigDevelopmentEnvironment(raw),
 })
 
 const adaptClient = (raw: RawClient) => {

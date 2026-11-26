@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { decide, type LocalService } from "../src/service-probe"
+import { decide, probeResult, type LocalService } from "../src/service-probe"
 
 const protocolError =
   "Background service uses an incompatible health protocol. Update this client or explicitly restart the service."
@@ -11,6 +11,24 @@ function service(input: Pick<LocalService, "state" | "compatible" | "version">) 
     ...input,
   } satisfies LocalService
 }
+
+test("probes a wildcard service registration through loopback", async () => {
+  const hosts: string[] = []
+  using server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      hosts.push(new URL(request.url).hostname)
+      return Response.json({ version: "test", pid: process.pid })
+    },
+  })
+  const info = { url: "http://0.0.0.0:" + server.port, pid: process.pid, version: "test" }
+
+  expect(await probeResult(info)).toMatchObject({
+    service: { state: "ready", endpoint: { url: "http://127.0.0.1:" + server.port } },
+  })
+  expect(hosts).toEqual(["127.0.0.1"])
+})
 
 test("a missing health endpoint fails unless the caller requires a different version", () => {
   const missing = service({ version: "2.0.0", state: "ready", compatible: false })

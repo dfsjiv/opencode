@@ -59,6 +59,16 @@ export const FilesOpenBrowser = Rpc.make("FilesOpenBrowser", {
   success: Schema.Boolean,
 })
 
+export const FilesPreviewCapture = Rpc.make("FilesPreviewCapture", {
+  payload: { url: Schema.String },
+  success: Schema.NullOr(Schema.Struct({ image: Schema.String, diagnostics: Schema.Array(Schema.String) })),
+})
+
+export const FilesPreviewProbe = Rpc.make("FilesPreviewProbe", {
+  payload: { url: Schema.String, mode: Schema.Literals(["port", "http"]) },
+  success: Schema.Boolean,
+})
+
 export const FilesOpenPath = Rpc.make("FilesOpenPath", {
   payload: { path: Schema.String, application: Schema.optional(Schema.String) },
   success: Schema.NullOr(Schema.String),
@@ -85,6 +95,8 @@ export const FileRpcs = RpcGroup.make(
   FilesSaveFile,
   FilesOpenExternal,
   FilesOpenBrowser,
+  FilesPreviewProbe,
+  FilesPreviewCapture,
   FilesOpenPath,
   FilesRevealPath,
   FilesReadClipboardImage,

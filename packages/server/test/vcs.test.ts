@@ -3,11 +3,37 @@ import { $ } from "bun"
 import { describe, expect } from "bun:test"
 import { SdkPlugins } from "@opencode/core/plugin/sdk"
 import { Effect, Layer, Schedule } from "effect"
+import { git, initRepo } from "../../core/test/fixture/git"
 import { tmpdir } from "../../core/test/fixture/tmpdir"
 import { it } from "../../core/test/lib/effect"
 import { startServer } from "./fixture/server"
 import { serveRoutes } from "./fixture/routes"
 import { ServerFetch } from "../src/fetch"
+
+it.live("reports Git HEAD on demand and refreshes it after a new commit", () =>
+  Effect.gen(function* () {
+    const temp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-vcs-revision-")))
+    const directory = path.join(temp.path, "project")
+    yield* Effect.promise(() => initRepo(directory))
+    const server = yield* startServer(path.join(temp.path, "config"))
+    const url = new URL("/api/vcs", server.base)
+    url.searchParams.set("location[directory]", directory)
+    const read = Effect.gen(function* () {
+      const response = yield* Effect.promise((signal) => fetch(url, { headers: server.headers, signal }))
+      expect(response.status).toBe(200)
+      return yield* Effect.promise(() => response.json())
+    })
+
+    expect((yield* read).data).not.toHaveProperty("revision")
+    url.searchParams.set("includeRevision", "true")
+    const original = yield* read
+    expect(original.data.revision).toMatch(/^[0-9a-f]{40,64}$/u)
+    yield* Effect.promise(() => git(directory, "commit", "--allow-empty", "-m", "change Git HEAD"))
+    const next = yield* read
+    expect(next.data.revision).toMatch(/^[0-9a-f]{40,64}$/u)
+    expect(next.data.revision).not.toBe(original.data.revision)
+  }),
+)
 
 it.live(
   "initializes Git in a markerless project and refreshes its location",

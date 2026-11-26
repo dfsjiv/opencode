@@ -4,8 +4,19 @@ import { makeLocationNode } from "@opencode/util/effect/app-node"
 import path from "path"
 import { isDeepStrictEqual } from "node:util"
 import { applyEdits, modify, type ParseError, parse } from "jsonc-parser"
+import { Integration } from "@opencode/schema/integration"
 import { Context, Effect, FiberMap, Layer, Option, PubSub, Ref, Schema, Semaphore, Stream } from "effect"
-import { Directory, Document, Info, type Patch, type Entry, Event } from "@opencode/schema/config"
+import {
+  Directory,
+  Document,
+  Info,
+  type CustomProviderProfile,
+  type Patch,
+  type Entry,
+  Event,
+} from "@opencode/schema/config"
+import { openAICompatibleBaseURL } from "@opencode/util/openai-compatible-url"
+import { customProviderProfile, globalProviderDocument, updateCustomProvider } from "./config/custom-provider.js"
 import { App } from "./app.js"
 import { Credential } from "./credential.js"
 import { FlagResolve } from "./flag/resolve.js"
@@ -48,6 +59,7 @@ export interface Interface {
   readonly changes: () => Stream.Stream<Watcher.Update>
   /** Updates supported global config fields while preserving unrelated JSONC content. */
   readonly update?: (patch: Patch) => Effect.Effect<void, FSUtil.Error>
+  readonly customProviders?: () => Effect.Effect<readonly CustomProviderProfile[], FSUtil.Error>
   /**
    * Replaces, or clears with `undefined`, the document an integration connection contributes. It loads right after
    * managed policies: its settings layer below remote, user, and project config, while its policies outrank theirs.
@@ -191,13 +203,15 @@ export const layer = (options?: Options) =>
         // Logging out drops the saved remote config, so the source supplies nothing until a fresh fetch succeeds.
         if (!variables) return yield* wellknown.clearCached(entry.origin).pipe(Effect.as([]))
         // A failed refresh keeps the last resolved config so remote providers and allowlists do not disappear.
-        const configs = yield* wellknown.resolve(entry, variables).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("failed to load wellknown config", { source: entry.origin, error }).pipe(
-              Effect.andThen(wellknown.cached(entry.origin)),
+        const configs = yield* wellknown
+          .resolve(entry, variables)
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("failed to load wellknown config", { source: entry.origin, error }).pipe(
+                Effect.andThen(wellknown.cached(entry.origin)),
+              ),
             ),
-          ),
-        )
+          )
         return yield* Effect.forEach(configs, (config) =>
           ConfigVariable.substitute({
             type: "virtual",
@@ -467,6 +481,12 @@ export const layer = (options?: Options) =>
         ),
         Effect.forkScoped({ startImmediately: true }),
       )
+      // Settings writes the global file, so cached project locations must reload even without a watcher.
+      yield* bus.subscribe(Event.Updated).pipe(
+        Stream.filter((event) => !event.location),
+        Stream.runForEach(() => requestReload),
+        Effect.forkScoped({ startImmediately: true }),
+      )
       yield* bus.subscribe(Credential.Event.Switched).pipe(
         Stream.filterEffect((event) =>
           wellknown.entries().pipe(
@@ -506,27 +526,101 @@ export const layer = (options?: Options) =>
       )
       yield* reloadLock.withPermit(reconcile(sources))
 
-      const update = Effect.fn("Config.update")(
-        function* (patch: Patch) {
-          const directory = initial.global ?? AbsolutePath.make(globalService.config)
-          const candidates = ConfigDiscovery.names.map((name) => path.join(directory, name))
-          const filepath =
-            (yield* Effect.filter(candidates, fs.isFile)).at(-1) ?? path.join(directory, "opencode.jsonc")
-          const text = (yield* fs.readFileStringSafe(filepath)) ?? "{}\n"
-          const updated = yield* Effect.try({
-            try: () =>
-              applyEdits(
-                text,
-                modify(text, ["shell"], patch.shell ?? undefined, {
-                  formattingOptions: { tabSize: 2, insertSpaces: true },
-                }),
-              ),
-            catch: (cause) => new FSUtil.FileSystemError({ method: "config.update", cause }),
-          })
-          yield* fs.writeWithDirs(filepath, updated.endsWith("\n") ? updated : `${updated}\n`)
-          yield* requestReload
+      const globalDirectory = initial.global ?? AbsolutePath.make(globalService.config)
+      const globalPaths = ConfigDiscovery.names.map((name) => path.join(globalDirectory, name))
+      const globalDocuments = Effect.forEach(globalPaths, (filepath) =>
+        fs
+          .readFileStringSafe(filepath)
+          .pipe(Effect.map((text) => (text === undefined ? undefined : globalProviderDocument(filepath, text)))),
+      ).pipe(Effect.map((documents) => documents.filter((document) => document !== undefined)))
+
+      const customProviders = Effect.fn("Config.customProviders")(
+        function* () {
+          const definitions = new Map((yield* globalDocuments).flatMap((document) => [...document.definitions]))
+          return yield* Effect.forEach(
+            [...definitions].flatMap(([id, definition]) => {
+              const profile = customProviderProfile(id, definition)
+              return profile ? [profile] : []
+            }),
+            (profile) =>
+              credentials
+                .list(Integration.ID.make(profile.id))
+                .pipe(Effect.map((entries) => ({ ...profile, hasAPIKey: entries.at(-1)?.value.type === "key" }))),
+          )
         },
         (effect) => updateLock.withPermit(effect),
+      )
+
+      const update = Effect.fn("Config.update")(
+        function* (patch: Patch) {
+          const custom = patch.customProvider
+          const documents = yield* globalDocuments
+          const document =
+            (custom && documents.findLast((item) => item.definitions.has(custom.id))) ||
+            documents.at(-1) ||
+            globalProviderDocument(path.join(globalDirectory, "opencode.jsonc"), "{}\n")
+          const integrationID = custom ? Integration.ID.make(custom.id) : undefined
+          const active = integrationID ? (yield* credentials.list(integrationID)).at(-1) : undefined
+          const baseURL = custom && openAICompatibleBaseURL(custom.baseURL)
+          const updated = yield* Effect.try({
+            try: () => {
+              if (!custom)
+                return applyEdits(
+                  document.text,
+                  modify(document.text, ["shell"], patch.shell ?? undefined, {
+                    formattingOptions: { tabSize: 2, insertSpaces: true },
+                  }),
+                )
+
+              if (!baseURL) throw new Error("Invalid custom provider base URL")
+              const profile = customProviderProfile(custom.id, document.definitions.get(custom.id))
+              if (
+                custom.edit &&
+                profile &&
+                profile.baseURL !== baseURL &&
+                active?.value.type === "key" &&
+                !custom.apiKey
+              )
+                throw new Error("Enter an API key for the new base URL")
+              return updateCustomProvider(document, custom, baseURL)
+            },
+            catch: (cause) => new FSUtil.FileSystemError({ method: "config.update", cause }),
+          })
+
+          const rollback = yield* Effect.gen(function* () {
+            if (!custom?.apiKey || !baseURL || !integrationID) return Effect.void
+            const origin = new URL(baseURL).origin
+            const previous = active?.value
+            if (
+              previous?.type === "key" &&
+              previous.key === custom.apiKey &&
+              previous.metadata?.customProviderOrigin === origin
+            )
+              return Effect.void
+
+            const value = {
+              type: "key" as const,
+              key: custom.apiKey,
+              metadata: { ...(previous?.type === "key" ? previous.metadata : undefined), customProviderOrigin: origin },
+            }
+            // Scope the new key before updating the URL so requests using the previous catalog never send it to the old host.
+            if (active && previous?.type === "key") {
+              yield* credentials.update(active.id, { value })
+              return credentials.update(active.id, { value: previous })
+            }
+            const created = yield* credentials.create({ integrationID, value })
+            return credentials.remove(created.id)
+          })
+
+          if (updated !== document.text) {
+            yield* fs
+              .writeWithDirs(document.path, updated.endsWith("\n") ? updated : `${updated}\n`)
+              .pipe(Effect.onError(() => rollback))
+            if (custom) yield* bus.publish(Event.Updated, {}, { global: true })
+          }
+          yield* requestReload
+        },
+        (effect) => updateLock.withPermit(Effect.uninterruptible(effect)),
       )
 
       return Service.of({
@@ -540,6 +634,7 @@ export const layer = (options?: Options) =>
           }),
         changes: () => Stream.fromPubSub(updates),
         update,
+        customProviders,
         integration: Effect.fn("Config.integration")(function* (integrationID, document) {
           if (isDeepStrictEqual(integrations.get(integrationID), document)) return
           integrations.delete(integrationID)

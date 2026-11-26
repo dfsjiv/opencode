@@ -106,6 +106,7 @@ export function createSessionTimelineRowRenderer(input: {
   projection: Projection
   presentation: (message: SessionMessageUser) => SessionUserPresentation | undefined
   actions?: SessionUserActions
+  runDiagnostic?: (messageID: Accessor<string>, kind: "retry" | "failure") => JSX.Element
   reasoningMode: Accessor<ReasoningMode>
   shellToolDefaultOpen: Accessor<boolean>
   editToolDefaultOpen: Accessor<boolean>
@@ -1413,6 +1414,9 @@ export function createSessionTimelineRowRenderer(input: {
               status={{ type: "retry", attempt: current().attempt, message: current().message, next: current().next }}
               show={input.projection.activeMessageID() === current().userMessageID}
             />
+            <Show when={input.projection.activeMessageID() === current().userMessageID}>
+              {input.runDiagnostic?.(() => current().userMessageID, "retry")}
+            </Show>
           </div>
         </Frame>
       )
@@ -1488,7 +1492,14 @@ export function createSessionTimelineRowRenderer(input: {
     return (
       <Frame row={current()}>
         <div data-slot="session-turn-message-container" class={`w-full ${padding()}`}>
-          <Switch fallback={<SessionError message={current().text} />}>
+          <Switch
+            fallback={
+              <>
+                <SessionError message={current().text} />
+                {input.runDiagnostic?.(() => current().userMessageID, "failure")}
+              </>
+            }
+          >
             <Match when={budgetLimit()}>
               {(notice) => (
                 <div

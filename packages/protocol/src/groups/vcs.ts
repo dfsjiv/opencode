@@ -51,7 +51,7 @@ export const VcsGroup = HttpApiGroup.make("server.vcs")
   )
   .add(
     HttpApiEndpoint.get("vcs.get", "/api/vcs", {
-      query: LocationQuery,
+      query: Schema.Struct({ ...LocationQuery.fields, includeRevision: optional(Schema.Literal("true")) }),
       success: Location.response(Vcs.Info),
     })
       .annotateMerge(locationQueryOpenApi)
@@ -59,7 +59,8 @@ export const VcsGroup = HttpApiGroup.make("server.vcs")
         OpenApi.annotations({
           identifier: "vcs.get",
           summary: "VCS info",
-          description: "Get current and default branch information for the requested location.",
+          description:
+            "Get current and default branch information for the requested location, with the current Git revision when requested.",
         }),
       ),
   )

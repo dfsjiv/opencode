@@ -14,6 +14,7 @@ import { PermissionSaved } from "@opencode/core/permission/saved"
 import { PtyTicket } from "@opencode/core/pty/ticket"
 import { PersistentPty } from "@opencode/core/persistent-pty"
 import { Project } from "@opencode/core/project"
+import { Git } from "@opencode/core/git"
 import { BlobStore } from "@opencode/core/blob-store"
 import { VideoGeneration } from "@opencode/core/video-generation"
 import { Worktree } from "@opencode/core/worktree"
@@ -76,6 +77,7 @@ const applicationServiceNodes = [
   httpClient,
   Job.node,
   Project.node,
+  Git.node,
   Project.sweepNode,
   Worktree.node,
   Session.node,

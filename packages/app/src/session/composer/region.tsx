@@ -43,6 +43,7 @@ import { SessionGoLimitTray } from "./go-limit-tray"
 import { SessionFreeLimitPanel, useFreeLimit } from "./free-limit-panel"
 import { SessionActivityChips, type SessionActivityItem } from "./activity-chips"
 import { SessionComposerLane, useComposerLaneAlignment } from "./composer-lane"
+import { SessionVerification } from "./verification"
 import { SessionTodoPill } from "./todo-pill"
 import { sessionTodos, todoFinished } from "./todos"
 import { useOpenSessionRoute } from "../session-identity-header"
@@ -435,6 +436,7 @@ export function ActiveSessionComposerRegion(props: {
   screen: SessionScreen
   model: SessionComposerController
   suggestionBoundary: () => HTMLElement | undefined
+  onReview: () => void
 }) {
   const location = useWorkspaceLocation()
   const data = useData()
@@ -587,6 +589,26 @@ export function ActiveSessionComposerRegion(props: {
   }
 
   const freeLimit = useFreeLimit(() => props.model.composer.model.paid)
+  const verificationLocation = createMemo(
+    () => {
+      const info = props.session.data.info()
+      if (!props.session.isDesktop() || !info) return
+      const project = props.view().project
+      const directory = info.location.directory
+      return {
+        sessionID: info.id,
+        directory,
+        project: project && project.id !== "global" ? project.worktree : directory,
+      }
+    },
+    undefined,
+    {
+      equals: (previous, next) =>
+        previous?.sessionID === next?.sessionID &&
+        previous?.directory === next?.directory &&
+        previous?.project === next?.project,
+    },
+  )
 
   return (
     <SessionComposerRegion
@@ -625,6 +647,17 @@ export function ActiveSessionComposerRegion(props: {
               <SessionTodoPill todos={todos()} />
             </Show>
             <SessionPluginPills session={props.view()} screen={props.screen} alignment={alignment} />
+            <Show when={verificationLocation()} keyed>
+              {(target) => (
+                <SessionVerification
+                  {...target}
+                  screen={props.screen}
+                  working={props.session.data.working}
+                  canRun={() => !props.model.region.state.blocked() && !props.session.data.working()}
+                  onReview={props.onReview}
+                />
+              )}
+            </Show>
           </SessionComposerLane>
           <SessionQueuePanel queue={props.model.queue} hidden={props.model.region.state.blocked()} />
           <SessionGoLimitTray

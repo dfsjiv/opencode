@@ -49,6 +49,8 @@ export type ElectronAPI = {
   saveFile(opts: SaveFilePickerOptions, content: string): Promise<boolean>
   openExternal(url: string): void
   openBrowser(url: string): Promise<boolean>
+  capturePreview(url: string, signal: AbortSignal): Promise<{ image: string; diagnostics: readonly string[] } | null>
+  probePreview(url: string, mode: "port" | "http", signal: AbortSignal): Promise<boolean>
   openPath(path: string, app?: string): Promise<string | undefined>
   revealPath(path: string): Promise<boolean>
   readClipboardImage(): Promise<ClipboardImage | null>

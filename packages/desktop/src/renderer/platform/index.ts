@@ -23,6 +23,8 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
     version: windowState.version,
     windowID: windowState.id,
     ...createDesktopFiles(api, os),
+    capturePreview: api.capturePreview,
+    probePreview: api.probePreview,
     ...createDesktopStorage(api),
     exportDebugLogs: () => api.exportDebugLogs(),
     setForceFocus: (enabled) => api.setForceFocus(enabled),

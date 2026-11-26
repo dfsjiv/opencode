@@ -47,12 +47,19 @@ export function same(left: Info, right: Info) {
 
 /** Ask a registered owner for its health and classify the answer. */
 export async function probeResult(info: Info, timeout = defaultEnsureTiming.requestTimeout) {
+  const address = URL.parse(info.url)
+  if (!address) return { service: undefined, timedOut: false }
+  const hostname = address.hostname
+  // A wildcard bind address describes where the server listens. Local clients dial loopback so
+  // Windows can connect directly and the existing loopback proxy exclusions apply.
+  if (address.hostname === "0.0.0.0") address.hostname = "127.0.0.1"
+  if (address.hostname === "[::]") address.hostname = "[::1]"
   const endpoint = {
-    url: info.url,
+    url: address.hostname === hostname ? info.url : address.origin,
     auth: info.password === undefined ? undefined : { type: "basic", username: "opencode", password: info.password },
   } satisfies Endpoint
   const signal = AbortSignal.timeout(timeout)
-  const result = await fetch(new URL("/api/info", info.url), { headers: headers(endpoint), signal })
+  const result = await fetch(new URL("/api/info", endpoint.url), { headers: headers(endpoint), signal })
     .then(async (response) => ({
       response,
       body: response.status === 404 ? undefined : ((await response.json()) as unknown),

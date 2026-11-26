@@ -1,4 +1,6 @@
 import { Vcs } from "@opencode/core/vcs"
+import { Git } from "@opencode/core/git"
+import { Plugin } from "@opencode/core/plugin/service"
 import { Project } from "@opencode/core/project"
 import { Worktree } from "@opencode/core/worktree"
 import { Bus } from "@opencode/core/bus"
@@ -14,6 +16,7 @@ import { response } from "../location"
 export const VcsHandler = HttpApiBuilder.group(Api, "server.vcs", (handlers) =>
   Effect.gen(function* () {
     const project = yield* Project.Service
+    const git = yield* Git.Service
     const bus = yield* Bus.Service
     const locations = yield* LocationServiceMap.Service
     return handlers
@@ -52,11 +55,19 @@ export const VcsHandler = HttpApiBuilder.group(Api, "server.vcs", (handlers) =>
           return HttpApiSchema.NoContent.make()
         }),
       )
-      .handle("vcs.get", () =>
+      .handle("vcs.get", ({ query }) =>
         response(
           Effect.gen(function* () {
             const vcs = yield* Vcs.Service
-            return yield* vcs.info()
+            if (!query.includeRevision) return yield* vcs.info()
+            yield* Plugin.awaitActivation
+            const info = yield* vcs.info()
+            const location = yield* Location.Service
+            if (location.vcs?.type !== "git") return info
+            const repository = yield* git.repo.discover(location.directory)
+            if (!repository) return info
+            const revision = yield* git.history.head(repository)
+            return { ...info, revision }
           }),
         ),
       )

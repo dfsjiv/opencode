@@ -635,6 +635,9 @@ export function createProviderDialogController(options: {
     select: (id: string) =>
       dispatch({ type: "provider.selected", provider: id, fromPicker: true, accounts: accountsOf(id) }),
     input: (event: ProviderConnectEvent) => dispatch({ type: "connect.input", event }),
+    refresh: accountActions.refresh,
+    customModelAvailable: (providerID: string, modelID: string) =>
+      providers.connected().some((provider) => provider.id === providerID && !!provider.models[modelID]),
     rename: accountActions.rename,
     navigate: (target: ProviderBackTarget) => dispatch({ type: "navigate", target }),
     checkClaude: () => {

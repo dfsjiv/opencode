@@ -6,7 +6,7 @@ import { RadioGroup, RadioItem } from "@opencode/ui/radio"
 import { Checkbox } from "@opencode/ui/checkbox"
 import { Loader } from "@opencode/ui/loader"
 import { Field } from "@opencode/ui/field"
-import { DialogBody, DialogHeader, DialogTitle, DialogTitleGroup, Dialog } from "@opencode/ui/dialog"
+import { DialogBody, DialogFooter, DialogHeader, DialogTitle, DialogTitleGroup, Dialog } from "@opencode/ui/dialog"
 import { RedirectPasteForm } from "@opencode/ui/redirect-paste"
 import { TextInput } from "@opencode/ui/text-input"
 import { Tooltip } from "@opencode/ui/tooltip"
@@ -36,6 +36,7 @@ import { DialogChatGPTPlanWelcome } from "./chatgpt-welcome"
 import { authServerName } from "./remote"
 import { providerAccounts } from "@/settings/providers/accounts"
 import { AccountNameInput } from "@/settings/providers/account-name"
+import { DialogCustomProvider } from "@/settings/providers/custom-provider"
 import { IconButton } from "@opencode/ui/icon-button"
 import { Menu } from "@opencode/ui/menu"
 import { writeClipboard } from "@opencode/session-ui/copy"
@@ -270,6 +271,32 @@ export const DialogConnectProvider: Component<{
           </Show>
         </div>
       </DialogBody>
+      <Show when={frame() === "picker"}>
+        <DialogFooter>
+          <Button
+            variant="neutral"
+            icon="plus"
+            onClick={() =>
+              dialog.push(() => (
+                <DialogCustomProvider
+                  onSaved={controller.refresh}
+                  selection={
+                    props.selection && {
+                      available: controller.customModelAvailable,
+                      set: (providerID, modelID) => {
+                        props.selection?.set({ providerID, modelID }, { recent: true })
+                        dialog.close()
+                      },
+                    }
+                  }
+                />
+              ))
+            }
+          >
+            {language.t("settings.providers.custom.add")}
+          </Button>
+        </DialogFooter>
+      </Show>
     </Dialog>
   )
 }

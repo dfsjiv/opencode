@@ -10,7 +10,20 @@ import { showToast } from "@/shell/notifications/toast"
 import { popularProviders, useProviders } from "@/providers/catalog/providers"
 import { consoleProviderGroup } from "@/providers/catalog/console"
 import { useIntegrations } from "@/providers/catalog/integrations"
-import { createEffect, createMemo, createSignal, on, untrack, type Component, For, type JSX, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+  untrack,
+  type Component,
+  For,
+  type JSX,
+  Show,
+} from "solid-js"
+import type { Config } from "@opencode/schema/config"
+import { createExtensionLoad, ExtensionLoadFailed } from "@/settings/extension-load"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useServerSDK } from "@/runtime/server/client"
 import { formatServerError } from "@/runtime/server/errors"
@@ -21,6 +34,7 @@ import { SettingsList } from "@/settings/list"
 import { activeProviderAccount, providerAccounts, type ProviderAccount } from "./accounts"
 import { AccountNameInput } from "./account-name"
 import { useProviderAccountActions } from "./account-actions"
+import { DialogCustomProvider } from "./custom-provider"
 import {
   availableProviders,
   connectedProviders,
@@ -60,6 +74,31 @@ export const SettingsProviders: Component<{
   const integrations = useIntegrations(() => props.directory)
   const providerConnect = useProviderConnectController()
   const accountActions = useProviderAccountActions(() => props.directory)
+  const custom = createExtensionLoad({
+    key: () => serverSdk.scope,
+    task: (_, signal) => serverSdk.api.experimental.config.customProviders({ signal }),
+  })
+  onCleanup(serverSdk.event.on("config.updated", () => custom.invalidate()))
+  onCleanup(
+    serverSdk.event.on("credential.updated", (event) => {
+      if (event.data.integrationID.startsWith("custom-api-")) custom.invalidate()
+    }),
+  )
+  onCleanup(
+    serverSdk.event.on("credential.switched", (event) => {
+      if (event.data.integrationID.startsWith("custom-api-")) custom.invalidate()
+    }),
+  )
+  const customProfiles = createMemo(() => {
+    const view = custom.view()
+    return view.status === "ready" ? view.value : []
+  })
+  const refreshCustom = () => {
+    custom.invalidate()
+    return accountActions.refresh()
+  }
+  const editCustom = (profile: Config.CustomProviderProfile) =>
+    void dialog.show(() => <DialogCustomProvider profile={profile} onSaved={refreshCustom} />)
 
   const [consoleExpanded, setConsoleExpanded] = createSignal(false)
   const [pageState, setPageState] = createSignal(createSettingsProvidersState<ProviderItem>())
@@ -224,6 +263,12 @@ export const SettingsProviders: Component<{
     const grouped = new Set(group.providers.filter((item) => item.id !== group.root.id).map((item) => item.id))
 
     return connected().filter((item) => !grouped.has(item.id))
+  })
+
+  const customProfilesByID = createMemo(() => new Map(customProfiles().map((profile) => [profile.id, profile])))
+  const unlistedCustomProfiles = createMemo(() => {
+    const displayedIDs = new Set(displayed().map((provider) => provider.id))
+    return customProfiles().filter((profile) => !displayedIDs.has(profile.id))
   })
 
   const popular = createMemo(() => {
@@ -482,11 +527,48 @@ export const SettingsProviders: Component<{
             <h2 class="settings-tab-title">{language.t("settings.providers.title")}</h2>
             <span class="text-11-regular text-v2-text-text-muted">{language.t("settings.providers.description")}</span>
           </div>
-          <div class="settings-tab-header-actions">{props.headerAction}</div>
+          <div class="settings-tab-header-actions">
+            <Button
+              size="normal"
+              variant="neutral"
+              icon="plus"
+              onClick={() => dialog.show(() => <DialogCustomProvider onSaved={refreshCustom} />)}
+            >
+              {language.t("settings.providers.custom.add")}
+            </Button>
+            {props.headerAction}
+          </div>
         </div>
       </div>
 
       <div class="settings-tab-body settings-tab-body--sectioned settings-providers">
+        <Show when={custom.view().status === "error" || unlistedCustomProfiles().length}>
+          <div class="settings-section">
+            <h3 class="settings-section-title">{language.t("settings.providers.custom.section")}</h3>
+            <Show when={custom.view().status === "error"}>
+              <ExtensionLoadFailed
+                message={language.t("settings.providers.custom.loadFailed")}
+                retry={language.t("common.retry")}
+                onRetry={custom.retry}
+              />
+            </Show>
+            <SettingsList variant="catalog">
+              <For each={unlistedCustomProfiles()}>
+                {(profile) => (
+                  <div class="settings-provider-row">
+                    <div class="settings-provider-lead">
+                      <Icon name="server" class="settings-provider-icon shrink-0" />
+                      <span class="settings-provider-name truncate">{profile.name}</span>
+                    </div>
+                    <Button size="normal" variant="neutral" onClick={() => editCustom(profile)}>
+                      {language.t("settings.providers.custom.edit")}
+                    </Button>
+                  </div>
+                )}
+              </For>
+            </SettingsList>
+          </div>
+        </Show>
         <div class="settings-section" data-component="connected-providers-section">
           <h3 class="settings-section-title">{language.t("settings.providers.section.connected")}</h3>
           <SettingsList variant="catalog">
@@ -497,6 +579,7 @@ export const SettingsProviders: Component<{
               <For each={displayed()}>
                 {(item) => {
                   const managedGroup = () => (consoleGroup()?.root.id === item.id ? consoleGroup() : undefined)
+                  const profile = () => customProfilesByID().get(item.id)
 
                   return (
                     <Show
@@ -508,18 +591,27 @@ export const SettingsProviders: Component<{
 
                             <div class="settings-provider-main">
                               <span class="settings-provider-name truncate">{item.name}</span>
-                              <Badge>{type(item)}</Badge>
+                              <Badge>{profile() ? language.t("settings.providers.tag.custom") : type(item)}</Badge>
                             </div>
                           </div>
+                          <Show when={profile()}>
+                            {(entry) => (
+                              <Button size="normal" variant="neutral" onClick={() => editCustom(entry())}>
+                                {language.t("settings.providers.custom.edit")}
+                              </Button>
+                            )}
+                          </Show>
                           <Show
                             when={canManageAccounts(item)}
                             fallback={
                               <Show
                                 when={canDisconnect(item)}
                                 fallback={
-                                  <span class="settings-provider-env-hint">
-                                    {language.t("settings.providers.connected.environmentDescription")}
-                                  </span>
+                                  <Show when={!profile()}>
+                                    <span class="settings-provider-env-hint">
+                                      {language.t("settings.providers.connected.environmentDescription")}
+                                    </span>
+                                  </Show>
                                 }
                               >
                                 <Button size="normal" variant="ghost-muted" onClick={() => disconnect(item, item.name)}>
@@ -609,10 +701,7 @@ export const SettingsProviders: Component<{
                                     onClick={() => props.onSelectProvider?.(provider.id)}
                                   >
                                     <span>{provider.name.slice(group().prefix.length)}</span>
-                                    <Icon
-                                      name="chevron-right"
-                                      class="settings-provider-console-item-chevron"
-                                    />
+                                    <Icon name="chevron-right" class="settings-provider-console-item-chevron" />
                                   </button>
                                 )}
                               </For>

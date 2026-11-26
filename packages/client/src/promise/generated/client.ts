@@ -333,6 +333,13 @@ import type {
   ConfigShellsOutput,
   ExperimentalConfigUpdateInput,
   ExperimentalConfigUpdateOutput,
+  ExperimentalConfigCustomProvidersOutput,
+  ExperimentalConfigProbeCustomProviderInput,
+  ExperimentalConfigProbeCustomProviderOutput,
+  ExperimentalConfigTestSavedCustomProviderInput,
+  ExperimentalConfigTestSavedCustomProviderOutput,
+  ExperimentalConfigDevelopmentEnvironmentInput,
+  ExperimentalConfigDevelopmentEnvironmentOutput,
 } from "./types.js"
 import { ClientError } from "./client-error.js"
 
@@ -1840,15 +1847,76 @@ export function make(options: ClientOptions) {
           ),
       },
       config: {
-        update: (input: ExperimentalConfigUpdateInput, requestOptions?: RequestOptions) =>
+        update: (input?: ExperimentalConfigUpdateInput, requestOptions?: RequestOptions) =>
           request<ExperimentalConfigUpdateOutput>(
             {
               method: "PATCH",
               path: `/api/experimental/config`,
-              body: { shell: input["shell"] },
+              body: { shell: input?.["shell"], customProvider: input?.["customProvider"] },
               successStatus: 204,
               declaredStatuses: [400, 401, 404],
               empty: true,
+            },
+            requestOptions,
+          ),
+        customProviders: (requestOptions?: RequestOptions) =>
+          request<ExperimentalConfigCustomProvidersOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/config/custom-provider`,
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        probeCustomProvider: (input: ExperimentalConfigProbeCustomProviderInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalConfigProbeCustomProviderOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/config/custom-provider/probe`,
+              body: {
+                id: input["id"],
+                baseURL: input["baseURL"],
+                apiKey: input["apiKey"],
+                useSavedKey: input["useSavedKey"],
+                action: input["action"],
+                protocol: input["protocol"],
+                modelID: input["modelID"],
+              },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        testSavedCustomProvider: (
+          input: ExperimentalConfigTestSavedCustomProviderInput,
+          requestOptions?: RequestOptions,
+        ) =>
+          request<ExperimentalConfigTestSavedCustomProviderOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/config/custom-provider/test-saved`,
+              body: { id: input["id"], modelID: input["modelID"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        developmentEnvironment: (
+          input?: ExperimentalConfigDevelopmentEnvironmentInput,
+          requestOptions?: RequestOptions,
+        ) =>
+          request<ExperimentalConfigDevelopmentEnvironmentOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/config/development-environment`,
+              query: { location: input?.["location"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
             },
             requestOptions,
           ),
@@ -2641,7 +2709,7 @@ export function make(options: ClientOptions) {
           {
             method: "GET",
             path: `/api/vcs`,
-            query: { location: input?.["location"] },
+            query: { location: input?.["location"], includeRevision: input?.["includeRevision"] },
             successStatus: 200,
             declaredStatuses: [400, 401, 404],
             empty: false,

@@ -120,10 +120,72 @@ export class Info extends Schema.Class<Info>("Config.Info")({
   experimental: ConfigExperimental.Info.pipe(optional),
 }) {}
 
+export const CustomProviderID = Schema.String.check(Schema.isPattern(/^custom-api-[0-9a-f-]{1,64}$/u))
+
+const CustomProviderProtocol = Schema.Literals(["chatCompletions", "responses"])
+
+const CustomProvider = Schema.Struct({
+  id: CustomProviderID,
+  name: Schema.NonEmptyString,
+  baseURL: Schema.NonEmptyString,
+  models: Schema.NonEmptyArray(Schema.NonEmptyString),
+  protocol: CustomProviderProtocol.pipe(optional),
+  apiKey: Schema.NonEmptyString.pipe(optional),
+  edit: Schema.Boolean.pipe(optional),
+})
+
 export const Patch = Schema.Struct({
-  shell: Schema.NullOr(Schema.String),
+  shell: Schema.NullOr(Schema.String).pipe(optional),
+  customProvider: CustomProvider.pipe(optional),
 }).annotate({ identifier: "Config.Patch" })
 export interface Patch extends Schema.Schema.Type<typeof Patch> {}
+
+export const CustomProviderProfile = Schema.Struct({
+  id: CustomProviderID,
+  name: Schema.String,
+  baseURL: Schema.String,
+  models: Schema.Array(Schema.String),
+  hasAPIKey: Schema.Boolean,
+  protocol: CustomProviderProtocol.pipe(optional),
+}).annotate({ identifier: "Config.CustomProviderProfile" })
+export interface CustomProviderProfile extends Schema.Schema.Type<typeof CustomProviderProfile> {}
+
+export const CustomProviderProbe = Schema.Struct({
+  id: CustomProviderID,
+  baseURL: Schema.NonEmptyString,
+  apiKey: Schema.NonEmptyString.pipe(optional),
+  useSavedKey: Schema.Boolean.pipe(optional),
+  action: Schema.Literals(["models", "test"]),
+  protocol: CustomProviderProtocol.pipe(optional),
+  modelID: Schema.NonEmptyString.pipe(optional),
+}).annotate({ identifier: "Config.CustomProviderProbe" })
+export interface CustomProviderProbe extends Schema.Schema.Type<typeof CustomProviderProbe> {}
+
+export const CustomProviderSavedTest = Schema.Struct({
+  id: CustomProviderID,
+  modelID: Schema.NonEmptyString,
+}).annotate({ identifier: "Config.CustomProviderSavedTest" })
+
+export const CustomProviderProbeResult = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("models"), models: Schema.Array(Schema.String) }),
+  Schema.Struct({ type: Schema.Literal("test"), text: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("error"),
+    reason: Schema.Literals([
+      "authentication",
+      "forbidden",
+      "notFound",
+      "rateLimit",
+      "response",
+      "timeout",
+      "network",
+      "http",
+    ]),
+    status: Schema.Int.pipe(optional),
+    detail: Schema.String.pipe(optional),
+  }),
+]).annotate({ identifier: "Config.CustomProviderProbeResult" })
+export type CustomProviderProbeResult = typeof CustomProviderProbeResult.Type
 
 export class Document extends Schema.Class<Document>("Config.Document")({
   type: Schema.Literal("document"),

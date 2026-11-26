@@ -2729,7 +2729,10 @@ export type VcsInitInput = {
 export type VcsInitOutput = void
 export type VcsInitOperation<E = never> = (input?: VcsInitInput) => Effect.Effect<VcsInitOutput, E>
 
-export type VcsGetInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
+export type VcsGetInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly includeRevision?: "true" | undefined
+}
 export type VcsGetOutput = { readonly location: Location.PublicRef; readonly data: Vcs.Info }
 export type VcsGetOperation<E = never> = (input?: VcsGetInput) => Effect.Effect<VcsGetOutput, E>
 
@@ -2872,14 +2875,84 @@ export interface ConfigApi<E = never> {
   readonly update: ExperimentalConfigUpdateOperation<E>
 }
 
-export type ExperimentalConfigUpdateInput = { readonly shell: string | null }
+export type ExperimentalConfigUpdateInput = {
+  readonly shell?: string | null | undefined
+  readonly customProvider?:
+    | {
+        readonly id: string
+        readonly name: string
+        readonly baseURL: string
+        readonly models: readonly [string, ...Array<string>]
+        readonly protocol?: "chatCompletions" | "responses" | undefined
+        readonly apiKey?: string | undefined
+        readonly edit?: boolean | undefined
+      }
+    | undefined
+}
 export type ExperimentalConfigUpdateOutput = void
 export type ExperimentalConfigUpdateOperation<E = never> = (
-  input: ExperimentalConfigUpdateInput,
+  input?: ExperimentalConfigUpdateInput,
 ) => Effect.Effect<ExperimentalConfigUpdateOutput, E>
+
+export type ExperimentalConfigCustomProvidersOutput = ReadonlyArray<Config.CustomProviderProfile>
+export type ExperimentalConfigCustomProvidersOperation<E = never> = () => Effect.Effect<
+  ExperimentalConfigCustomProvidersOutput,
+  E
+>
+
+export type ExperimentalConfigProbeCustomProviderInput = {
+  readonly id: string
+  readonly baseURL: string
+  readonly apiKey?: string | undefined
+  readonly useSavedKey?: boolean | undefined
+  readonly action: "models" | "test"
+  readonly protocol?: "chatCompletions" | "responses" | undefined
+  readonly modelID?: string | undefined
+}
+export type ExperimentalConfigProbeCustomProviderOutput = Config.CustomProviderProbeResult
+export type ExperimentalConfigProbeCustomProviderOperation<E = never> = (
+  input: ExperimentalConfigProbeCustomProviderInput,
+) => Effect.Effect<ExperimentalConfigProbeCustomProviderOutput, E>
+
+export type ExperimentalConfigTestSavedCustomProviderInput = { readonly id: string; readonly modelID: string }
+export type ExperimentalConfigTestSavedCustomProviderOutput = Config.CustomProviderProbeResult
+export type ExperimentalConfigTestSavedCustomProviderOperation<E = never> = (
+  input: ExperimentalConfigTestSavedCustomProviderInput,
+) => Effect.Effect<ExperimentalConfigTestSavedCustomProviderOutput, E>
+
+export type ExperimentalConfigDevelopmentEnvironmentInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+export type ExperimentalConfigDevelopmentEnvironmentOutput = {
+  readonly directory: AbsolutePath
+  readonly platform: "darwin" | "win32" | "linux" | "other"
+  readonly shell: string
+  readonly tools: ReadonlyArray<{ readonly name: string; readonly available: boolean }>
+  readonly stacks: ReadonlyArray<"javascript" | "python">
+  readonly manifest: "absent" | "unreadable" | "ready"
+  readonly packageManager?:
+    | { readonly name: string; readonly version?: string | undefined; readonly source?: string | undefined }
+    | undefined
+  readonly conflictingManagers: ReadonlyArray<string>
+  readonly requirements: ReadonlyArray<{ readonly name: string; readonly version: string; readonly source: string }>
+  readonly instructions: ReadonlyArray<string>
+  readonly commands: ReadonlyArray<{
+    readonly kind: "startup" | "check"
+    readonly script: string
+    readonly command: string
+    readonly preview?: string | undefined
+  }>
+}
+export type ExperimentalConfigDevelopmentEnvironmentOperation<E = never> = (
+  input?: ExperimentalConfigDevelopmentEnvironmentInput,
+) => Effect.Effect<ExperimentalConfigDevelopmentEnvironmentOutput, E>
 
 export interface ExperimentalConfigApi<E = never> {
   readonly update: ExperimentalConfigUpdateOperation<E>
+  readonly customProviders: ExperimentalConfigCustomProvidersOperation<E>
+  readonly probeCustomProvider: ExperimentalConfigProbeCustomProviderOperation<E>
+  readonly testSavedCustomProvider: ExperimentalConfigTestSavedCustomProviderOperation<E>
+  readonly developmentEnvironment: ExperimentalConfigDevelopmentEnvironmentOperation<E>
 }
 
 /** @deprecated Use `ExperimentalSessionStatsInput`. Removed in the next minor. */

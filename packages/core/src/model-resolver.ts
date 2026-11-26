@@ -302,7 +302,7 @@ const loadCatalogPackage = Effect.fn("ModelResolver.loadCatalogPackage")(functio
   const settings = {
     ...(credential ? Struct.omit(mapped, ["accessToken", "apiKey", "authToken"]) : mapped),
     ...(resolved.canonical === undefined ? {} : { provider: resolved.canonical }),
-    ...nativeCredentialSettings(resolved, specifier, credential),
+    ...nativeCredentialSettings(resolved, specifier, credential, mapped.baseURL),
     headers: resolved.headers,
     body: resolved.body,
   }
@@ -415,9 +415,18 @@ function unresolvedProviderVariables(model: RuntimeInfo, baseURL: string) {
   })
 }
 
-const nativeCredentialSettings = (model: RuntimeInfo, specifier: string, credential: Credential.Value | undefined) => {
+const nativeCredentialSettings = (
+  model: RuntimeInfo,
+  specifier: string,
+  credential: Credential.Value | undefined,
+  baseURL: unknown = model.settings?.baseURL,
+) => {
   if (!credential) return {}
-  if (credential.type === "key") return { apiKey: credential.key }
+  if (credential.type === "key") {
+    const origin = credential.metadata?.customProviderOrigin
+    if (typeof origin === "string" && (typeof baseURL !== "string" || URL.parse(baseURL)?.origin !== origin)) return {}
+    return { apiKey: credential.key }
+  }
   if (credential.type === "oauth") return tokenSettings(specifier, credential.access)
   // The Bedrock plugin projects the saved profile into settings; SigV4 keeps an ambient bearer token from taking over.
   if (specifier.startsWith("@opencode/ai/providers/amazon-bedrock")) return { auth: "sigv4" }
@@ -608,6 +617,7 @@ const API_KEY_AUTH_PACKAGES: ReadonlySet<string> = new Set([
   "@opencode/ai/providers/deepseek",
   "@opencode/ai/providers/fireworks",
   "@opencode/ai/providers/openai-compatible",
+  "@opencode/ai/providers/openai-compatible-responses",
   "@opencode/ai/providers/openai-compatible/decisions",
   "@opencode/ai/providers/google",
   "@opencode/ai/providers/google/interactions",

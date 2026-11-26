@@ -6,7 +6,7 @@ export function loopbackOrigin(url: string) {
   if (!URL.canParse(url)) return
   const parsed = new URL(url)
 
-  if (parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1" && parsed.hostname !== "[::1]") return
+  if (!loopbackHost(parsed.hostname)) return
 
   return `${parsed.protocol}//127.0.0.1:${parsed.port || (parsed.protocol === "https:" ? "443" : "80")}`
 }
@@ -19,4 +19,23 @@ export function sameLoopbackServer(url: string, own: string | undefined) {
   const origin = loopbackOrigin(url)
 
   return !!origin && !!own && origin === loopbackOrigin(own)
+}
+
+function loopbackHost(hostname: string) {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]"
+}
+
+/** Parses an HTTP preview URL addressed to this machine, without URL credentials. */
+export function localPreviewURL(value: string) {
+  const url = URL.parse(value)
+  if (
+    !url ||
+    !["http:", "https:"].includes(url.protocol) ||
+    !loopbackHost(url.hostname) ||
+    url.username ||
+    url.password ||
+    url.port === "0"
+  )
+    return
+  return url
 }

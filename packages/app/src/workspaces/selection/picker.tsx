@@ -31,7 +31,9 @@ export function useDirectoryPicker() {
       directoryPickerKind(platform.platform, input.server, servers.ownUrl()) === "native" &&
       platform.platform === "desktop"
     ) {
-      void platform.openDirectoryPickerDialog({ title: input.title, multiple: input.multiple }).then(input.onSelect)
+      void platform
+        .openDirectoryPickerDialog({ title: input.title, multiple: input.multiple })
+        .then(input.onSelect, () => input.onSelect(null))
 
       return
     }
