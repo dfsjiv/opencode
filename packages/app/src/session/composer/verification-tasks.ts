@@ -56,25 +56,40 @@ export function verificationCommandKey(task: VerificationCommand, directory: str
   return JSON.stringify([command, /^[a-z]:\//i.test(cwd) || cwd.startsWith("//") ? cwd.toLowerCase() : cwd])
 }
 
+export type VerificationSnapshot = { branch?: string; commit?: string; dirty?: boolean; revision?: string }
+
 /** Compare the server's reported working diff. Keep only its digest in local storage. */
-export async function verificationRevision(
+export async function verificationSnapshot(
   vcs: ReturnType<typeof useServerSDK>["api"]["vcs"],
   directory: string,
   signal: AbortSignal,
-) {
-  if (!crypto.subtle) return
+): Promise<VerificationSnapshot> {
   const location = { directory }
   const info = await vcs.get({ location, includeRevision: "true" }, { signal })
-  if (!info.data.revision) return
-  const diff = await vcs.diff({ location, mode: "working", untracked: "files" }, { signal })
-  if (diff.data.some((file) => file.more || !file.patch)) return
+  const source = { branch: info.data.branch.current, commit: info.data.revision }
+  if (!source.commit) return source
+  const diff = await vcs.diff({ location, mode: "working", untracked: "files" }, { signal }).catch(() => undefined)
+  if (!diff) return source
+  const baseline = { ...source, dirty: diff.data.length > 0 }
+  if (!crypto.subtle || diff.data.some((file) => file.more || !file.patch)) return baseline
   const content = JSON.stringify([
     info.data.revision,
     info.data.branch.current,
     diff.data.toSorted((a, b) => a.file.localeCompare(b.file)).map(({ file, status, patch }) => [file, status, patch]),
   ])
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content))
-  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("")
+  return {
+    ...baseline,
+    revision: Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join(""),
+  }
+}
+
+export async function verificationRevision(
+  vcs: ReturnType<typeof useServerSDK>["api"]["vcs"],
+  directory: string,
+  signal: AbortSignal,
+) {
+  return (await verificationSnapshot(vcs, directory, signal)).revision
 }
 
 export function evidenceFreshness(record: CheckEvidence, revision?: string) {

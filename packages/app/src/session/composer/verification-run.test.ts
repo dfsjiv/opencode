@@ -3,6 +3,7 @@ import type { ShellCreateInput, ShellGetOutput } from "@opencode/client/promise"
 import { createRoot } from "solid-js"
 import { initialVerificationState, transitionVerification, verificationResult } from "./verification-machine"
 import { createVerificationRun } from "./verification-run"
+import { reportStatus, type VerificationReport } from "./verification-report"
 import type { CheckEvidence } from "./verification-tasks"
 
 test("only an exited check with exit code zero passes", () => {
@@ -24,7 +25,10 @@ test("only an exited check with exit code zero passes", () => {
 
 test("restoring a check does not restore the delivery queue", () => {
   const check = { id: "sh_check", command: "bun run test", revision: "snapshot" }
-  const start = transitionVerification(initialVerificationState, { type: "start", pending: [{ command: "bun run lint", cwd: "/repo/pkg" }] })
+  const start = transitionVerification(initialVerificationState, {
+    type: "start",
+    pending: [{ command: "bun run lint", cwd: "/repo/pkg" }],
+  })
   const running = transitionVerification(start, { type: "created", attempt: 1, check })
   expect(running.pending).toEqual([{ command: "bun run lint", cwd: "/repo/pkg" }])
   expect(transitionVerification(running, { type: "stop" }).pending).toBeUndefined()
@@ -58,6 +62,7 @@ test("runs checks in their individual working directories within the same sessio
   const started: ShellCreateInput[] = []
   const checked: Array<string | undefined> = []
   const results: CheckEvidence[] = []
+  const reports = new Map<string, VerificationReport>()
   const processes = new Map<string, ShellGetOutput["data"]>()
   const completed = Promise.withResolvers<void>()
   const scope = createRoot((dispose) => ({
@@ -65,6 +70,13 @@ test("runs checks in their individual working directories within the same sessio
     run: createVerificationRun({
       directory: location.directory,
       sessionID: "ses_verify",
+      server: "local",
+      worktree: () => "/repo",
+      snapshot: async () => ({ commit: "head", branch: "dev", revision: "fingerprint" }),
+      reports: {
+        get: (id) => reports.get(id),
+        save: (report) => reports.set(report.id, report),
+      },
       remember() {},
       record(result) {
         results.push(result)
@@ -114,6 +126,78 @@ test("runs checks in their individual working directories within the same sessio
       [scoped, "/repo/pkg", "passed"],
     ])
     expect(scope.run.state()).toMatchObject({ type: "finished", result: { cwd: "/repo/pkg" } })
+    const [report] = reports.values()
+    expect(reports.size).toBe(1)
+    expect(reportStatus(report!)).toBe("passed")
+    expect(report).toMatchObject({
+      worktree: "/repo",
+      branch: "dev",
+      commit: "head",
+      revision: "fingerprint",
+      tasks: [
+        { command, status: "passed", cwd: "/repo", exit: 0, output: "" },
+        { command: scoped, status: "passed", cwd: "/repo/pkg", exit: 0, output: "" },
+      ],
+    })
+  } finally {
+    scope.dispose()
+  }
+})
+
+test("reopening a session reads its saved result and closes only that session's abandoned reports", () => {
+  const directory = "/repo"
+  const sessionID = "session-a"
+  const task = { name: "Tests", command: "bun test", cwd: directory }
+  const previous: VerificationReport = {
+    id: "completed",
+    directory,
+    sessionID,
+    server: "local",
+    startedAt: 1,
+    finishedAt: 2,
+    tasks: [{ ...task, status: "failed", exit: 1, output: "two tests failed" }],
+  }
+  const abandoned: VerificationReport = {
+    ...previous,
+    id: "abandoned",
+    finishedAt: undefined,
+    tasks: [
+      { ...task, status: "running" },
+      { ...task, status: "notRun" },
+    ],
+  }
+  const concurrent = { ...abandoned, id: "other-session", sessionID: "session-b" }
+  const records = [previous, abandoned, concurrent]
+  const reports = new Map(records.map((report) => [report.id, report]))
+  const shellRequests: string[] = []
+  const unexpected = async () => {
+    shellRequests.push("requested")
+    throw new Error("Historical reports must survive their shell processes")
+  }
+  const scope = createRoot((dispose) => ({
+    dispose,
+    run: createVerificationRun({
+      directory,
+      sessionID,
+      server: "local",
+      worktree: () => directory,
+      snapshot: async () => ({}),
+      api: { create: unexpected, get: unexpected, output: unexpected, remove: unexpected },
+      reports: { get: (id) => reports.get(id), save: (report) => reports.set(report.id, report) },
+      remember() {},
+    }),
+  }))
+  try {
+    scope.run.recover(records, { ...task, id: "old-shell", reportID: previous.id, taskIndex: 0 })
+    expect(scope.run.state()).toMatchObject({
+      type: "finished",
+      result: { output: "two tests failed", outcome: "failed" },
+    })
+    expect(shellRequests).toEqual([])
+    expect(reports.get(previous.id)).toBe(previous)
+    expect(reports.get(concurrent.id)).toBe(concurrent)
+    expect(reports.get(abandoned.id)?.tasks.map((step) => step.status)).toEqual(["unknown", "notRun"])
+    expect(reports.get(abandoned.id)?.finishedAt).toBeDefined()
   } finally {
     scope.dispose()
   }

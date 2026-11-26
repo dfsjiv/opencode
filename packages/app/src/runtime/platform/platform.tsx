@@ -80,7 +80,7 @@ type PlatformBase = {
   saveFile?(opts: SaveFilePickerOptions, content: string): Promise<boolean>
 
   /** Storage mechanism, defaults to localStorage */
-  storage?: (name?: string) => SyncStorage | AsyncStorage
+  storage?: (name?: string) => (SyncStorage | AsyncStorage) & { keys?(): Promise<string[]> }
 
   /** Prompt drafts, history, and their blobs. */
   draftStore?: DraftStore

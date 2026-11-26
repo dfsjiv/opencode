@@ -16,6 +16,7 @@ import { Persist, persisted } from "@/runtime/persistence/storage"
 import { usePlatform } from "@/runtime/platform/platform"
 import { useServerSDK } from "@/runtime/server/client"
 import { ServerProvider, useServer } from "@/runtime/server/current"
+import { ServerConnection } from "@/runtime/server/registry"
 import { showToast } from "@/shell/notifications/toast"
 import { createExtensionLoad } from "@/settings/extension-load"
 import {
@@ -26,6 +27,7 @@ import {
   evidenceFreshness,
   verificationCommandKey,
   verificationRevision,
+  verificationSnapshot,
   type CheckEvidence,
   type ProjectTask,
   type ProjectTaskPreset,
@@ -36,6 +38,8 @@ import { PreviewCapture } from "./preview-capture"
 import { createPreviewRun } from "./preview-run"
 import { createVerificationDirectory, VerificationDirectory } from "./verification-directory"
 import { VerificationManifestDialog } from "./verification-manifest"
+import { createVerificationHistory } from "./verification-history"
+import { VerificationReports } from "./verification-reports"
 import {
   canStartVerification,
   type VerificationCommand,
@@ -62,6 +66,8 @@ const LastCheck = Persistence.struct({
       command: Schema.String,
       cwd: Schema.optional(Schema.String),
       revision: Schema.optional(Schema.String),
+      reportID: Schema.optional(Schema.String),
+      taskIndex: Schema.optional(Schema.Number),
     }),
   ),
 })
@@ -129,13 +135,22 @@ export function SessionVerification(props: {
       remember: (value) => setRunningPreview("value", value),
     })
   const managed = () => (server.isLocal ? previewRun : undefined)
+  const history = createVerificationHistory(props.directory, () =>
+    showToast({ title: language.t("session.verification.reportsSaveFailed") }),
+  )
+  const endpoint = ServerConnection.http(server.conn)?.url
   const run = createVerificationRun({
     api: sdk.api.shell,
     directory: props.directory,
     sessionID: props.sessionID,
+    server:
+      server.conn.displayName ||
+      (server.isLocal ? language.t("server.thisComputer") : URL.parse(endpoint ?? "")?.host || server.conn.type),
+    worktree: history.worktree,
+    reports: history,
     canRun: () => canRun(),
     remember: (value) => setLast("value", value),
-    revision: (signal) => verificationRevision(sdk.api.vcs, props.directory, signal),
+    snapshot: (signal) => verificationSnapshot(sdk.api.vcs, props.directory, signal),
     record: (entry) =>
       setEvidence("items", (items) => {
         const key = verificationCommandKey(entry, props.directory)
@@ -155,13 +170,13 @@ export function SessionVerification(props: {
       return props.canRun() && canStartVerification(run.state()) && (!preview || canStartPreview(preview))
     },
   })
-  const canRun = () => props.canRun() && !directoryMove.busy()
+  const canRun = () => props.canRun() && !directoryMove.busy() && history.view().status === "ready"
   const requiredTasks = () => tasks.items.filter((task) => task.required && task.command)
   const runDelivery = () => {
     const queue = new Map(
       requiredTasks().map((task) => [
         verificationCommandKey(task, props.directory),
-        { command: task.command, cwd: task.cwd },
+        { name: task.name, command: task.command, cwd: task.cwd },
       ]),
     )
     const [first, ...remaining] = queue.values()
@@ -177,9 +192,14 @@ export function SessionVerification(props: {
     ),
   )
 
-  createEffect(() => {
-    if (evidenceReady() && lastReady() && last.value) run.restore(last.value)
-  })
+  createEffect(
+    on(
+      () => evidenceReady() && lastReady() && history.view().status === "ready",
+      (ready) => {
+        if (ready) run.recover(history.reports(), last.value)
+      },
+    ),
+  )
   createEffect(() => {
     if (previewReady() && runningPreview.value) managed()?.restore(runningPreview.value)
   })
@@ -201,7 +221,8 @@ export function SessionVerification(props: {
       .join(" · ")
   })
   const canOpen = () => ready() && tasksReady() && evidenceReady() && lastReady() && (!managed() || previewReady())
-  const open = () =>
+  const open = () => {
+    history.refresh()
     dialog.show(
       () => (
         <ServerProvider conn={server.conn}>
@@ -213,6 +234,7 @@ export function SessionVerification(props: {
             save={(settings) => setSettings(settings)}
             tasks={tasks.items}
             evidence={evidence.items}
+            history={history}
             saveTask={(task) =>
               setTasks("items", (items) =>
                 items.some((item) => item.id === task.id)
@@ -235,6 +257,7 @@ export function SessionVerification(props: {
       dialogID,
       lifetime.signal,
     )
+  }
 
   return (
     <>
@@ -282,6 +305,7 @@ function VerificationDialog(props: {
   save: (settings: typeof Settings.Type) => void
   tasks: readonly ProjectTask[]
   evidence: readonly CheckEvidence[]
+  history: ReturnType<typeof createVerificationHistory>
   saveTask: (task: ProjectTask) => void
   removeTask: (id: string) => void
   run: ReturnType<typeof createVerificationRun>
@@ -371,7 +395,7 @@ function VerificationDialog(props: {
   )
   let refreshTimer: ReturnType<typeof setTimeout> | undefined
   const refreshAfterEdit = () => {
-    if (!props.evidence.length) return
+    if (!props.evidence.length && !props.history.reports().length) return
     clearTimeout(refreshTimer)
     refreshTimer = setTimeout(workspace.invalidate, 400)
   }
@@ -460,6 +484,17 @@ function VerificationDialog(props: {
       <DialogBody>
         <div class="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-1">
           <VerificationDirectory directory={props.directory} controller={props.directoryMove} />
+          <Show when={props.history.view().status === "error"}>
+            <div role="status">
+              {language.t("session.verification.reportsLoadFailed")}
+              <Button variant="ghost" onClick={props.history.retry}>
+                {language.t("common.retry")}
+              </Button>
+            </div>
+          </Show>
+          <Show when={props.history.view().status === "ready"}>
+            <VerificationReports reports={props.history.reports()} revision={currentRevision()} />
+          </Show>
           <div class="flex flex-wrap items-center gap-2">
             <Button
               variant="neutral"
@@ -746,7 +781,7 @@ function VerificationDialog(props: {
             <Button
               variant="neutral"
               disabled={!command().trim() || !canStartVerification(state()) || !props.canRun()}
-              onClick={() => void props.run.start({ command: command(), cwd: cwd() })}
+              onClick={() => void props.run.start({ name: name().trim() || undefined, command: command(), cwd: cwd() })}
             >
               {language.t("session.verification.run")}
             </Button>

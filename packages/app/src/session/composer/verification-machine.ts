@@ -1,7 +1,12 @@
 import type { ShellGetOutput } from "@opencode/client/promise"
 
-export type VerificationCommand = { command: string; cwd?: string }
-export type VerificationCheck = VerificationCommand & { id: string; revision?: string }
+export type VerificationCommand = { command: string; cwd?: string; name?: string }
+export type VerificationCheck = VerificationCommand & {
+  id: string
+  revision?: string
+  reportID?: string
+  taskIndex?: number
+}
 export type VerificationResult = VerificationCommand & {
   outcome: "passed" | "failed" | "timeout" | "stopped" | "unknown"
   exit?: number

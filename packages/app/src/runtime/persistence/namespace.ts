@@ -17,6 +17,7 @@ export type NamespaceDriver = {
 }
 
 export type NamespaceStorage = AsyncStorage & {
+  keys(): Promise<string[]>
   /** Write every queued change now. Resolves when the driver has accepted it. */
   flush(): Promise<void>
   /** Apply a change another window made at `revision`, unless this window already holds something newer. */
@@ -90,6 +91,11 @@ export function createNamespaceStorage(driver: NamespaceDriver, name: string): N
   }
 
   const storage: NamespaceStorage = {
+    async keys() {
+      await loaded()
+
+      return selectNamespaceKeys(state)
+    },
     getItem: async (key) => {
       await loaded()
 
