@@ -15,7 +15,7 @@ import { Persistence } from "@/runtime/persistence/schema"
 import { Persist, persisted } from "@/runtime/persistence/storage"
 import { usePlatform } from "@/runtime/platform/platform"
 import { useServerSDK } from "@/runtime/server/client"
-import { useServer } from "@/runtime/server/current"
+import { ServerProvider, useServer } from "@/runtime/server/current"
 import { showToast } from "@/shell/notifications/toast"
 import { createExtensionLoad } from "@/settings/extension-load"
 import {
@@ -184,30 +184,32 @@ export function SessionVerification(props: {
   const open = () =>
     dialog.show(
       () => (
-        <VerificationDialog
-          project={props.project}
-          directory={props.directory}
-          directoryMove={directoryMove}
-          initial={settings}
-          save={(settings) => setSettings(settings)}
-          tasks={tasks.items}
-          evidence={evidence.items}
-          saveTask={(task) =>
-            setTasks("items", (items) =>
-              items.some((item) => item.id === task.id)
-                ? items.map((item) => (item.id === task.id ? task : item))
-                : [...items, task],
-            )
-          }
-          removeTask={(id) => setTasks("items", (items) => items.filter((item) => item.id !== id))}
-          run={run}
-          runDelivery={runDelivery}
-          autoDelivery={server.isLocal ? { enabled: autoDelivery, set: setAutoDelivery } : undefined}
-          previewRun={managed()}
-          canRun={canRun}
-          onReview={props.onReview}
-          composer={props.screen.composer}
-        />
+        <ServerProvider conn={server.conn}>
+          <VerificationDialog
+            project={props.project}
+            directory={props.directory}
+            directoryMove={directoryMove}
+            initial={settings}
+            save={(settings) => setSettings(settings)}
+            tasks={tasks.items}
+            evidence={evidence.items}
+            saveTask={(task) =>
+              setTasks("items", (items) =>
+                items.some((item) => item.id === task.id)
+                  ? items.map((item) => (item.id === task.id ? task : item))
+                  : [...items, task],
+              )
+            }
+            removeTask={(id) => setTasks("items", (items) => items.filter((item) => item.id !== id))}
+            run={run}
+            runDelivery={runDelivery}
+            autoDelivery={server.isLocal ? { enabled: autoDelivery, set: setAutoDelivery } : undefined}
+            previewRun={managed()}
+            canRun={canRun}
+            onReview={props.onReview}
+            composer={props.screen.composer}
+          />
+        </ServerProvider>
       ),
       directoryMove.cancel,
       dialogID,
