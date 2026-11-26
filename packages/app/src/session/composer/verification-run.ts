@@ -6,6 +6,7 @@ import {
   transitionVerification,
   verificationResult,
   type VerificationCheck,
+  type VerificationCommand,
   type VerificationEvent,
   type VerificationState,
 } from "./verification-machine"
@@ -63,6 +64,7 @@ export function createVerificationRun(input: {
       const result = verificationResult(data, output)
       input.record?.({
         command: tracking.check.command,
+        cwd: result.cwd,
         checkId: tracking.check.id,
         outcome: result.outcome,
         revision: revision === tracking.check.revision ? revision : undefined,
@@ -80,9 +82,9 @@ export function createVerificationRun(input: {
     }
   }
 
-  const start = async (command: string, pending: readonly string[] = []) => {
-    const text = command.trim()
-    if (!text || input.canRun?.() === false) return
+  const start = async (task: VerificationCommand, pending: readonly VerificationCommand[] = []) => {
+    const command = task.cwd === undefined ? task.command.trim() : task.command
+    if (!command.trim() || input.canRun?.() === false) return
     const previous = state()
     const starting = dispatch({ type: "start", pending })
     if (starting === previous || starting.type !== "starting") return
@@ -97,15 +99,15 @@ export function createVerificationRun(input: {
       // Keep the response alive across session switches so a just-created process can be cancelled if its owner left.
       const { data } = await input.api.create(
         {
-          command: text,
-          cwd: input.directory,
+          command,
+          cwd: task.cwd ?? input.directory,
           location,
           timeout: CHECK_TIMEOUT,
           metadata: { verificationSession: input.sessionID },
         },
         { signal: AbortSignal.timeout(REQUEST_TIMEOUT) },
       )
-      const check = { id: data.id, command: text, revision }
+      const check = { id: data.id, command, cwd: data.cwd, revision }
       const tracking = dispatch({ type: "created", attempt: starting.attempt, check })
       if (tracking.type !== "tracking" || tracking.check.id !== check.id) {
         void input.api

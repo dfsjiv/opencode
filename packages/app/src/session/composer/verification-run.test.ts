@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test"
+import type { ShellCreateInput, ShellGetOutput } from "@opencode/client/promise"
+import { createRoot } from "solid-js"
 import { initialVerificationState, transitionVerification, verificationResult } from "./verification-machine"
+import { createVerificationRun } from "./verification-run"
+import type { CheckEvidence } from "./verification-tasks"
 
 test("only an exited check with exit code zero passes", () => {
   const command = "bun run typecheck"
@@ -20,9 +24,9 @@ test("only an exited check with exit code zero passes", () => {
 
 test("restoring a check does not restore the delivery queue", () => {
   const check = { id: "sh_check", command: "bun run test", revision: "snapshot" }
-  const start = transitionVerification(initialVerificationState, { type: "start", pending: ["bun run lint"] })
+  const start = transitionVerification(initialVerificationState, { type: "start", pending: [{ command: "bun run lint", cwd: "/repo/pkg" }] })
   const running = transitionVerification(start, { type: "created", attempt: 1, check })
-  expect(running.pending).toEqual(["bun run lint"])
+  expect(running.pending).toEqual([{ command: "bun run lint", cwd: "/repo/pkg" }])
   expect(transitionVerification(running, { type: "stop" }).pending).toBeUndefined()
   expect(transitionVerification(initialVerificationState, { type: "restore", check }).pending).toBeUndefined()
 })
@@ -45,4 +49,72 @@ test("stopping and retrying an unconfirmed check invalidate responses from older
   expect(transitionVerification(stopping, { type: "stopped", attempt: 3 })).toEqual({ type: "stopped", attempt: 3 })
   const disposed = transitionVerification(stopping, { type: "dispose" })
   expect(transitionVerification(disposed, { type: "stopped", attempt: 3 })).toBe(disposed)
+})
+
+test("runs checks in their individual working directories within the same session shell scope", async () => {
+  const location = { directory: "/repo" }
+  const command = "bun run test"
+  const scoped = "\n  bun run test\n"
+  const started: ShellCreateInput[] = []
+  const checked: Array<string | undefined> = []
+  const results: CheckEvidence[] = []
+  const processes = new Map<string, ShellGetOutput["data"]>()
+  const completed = Promise.withResolvers<void>()
+  const scope = createRoot((dispose) => ({
+    dispose,
+    run: createVerificationRun({
+      directory: location.directory,
+      sessionID: "ses_verify",
+      remember() {},
+      record(result) {
+        results.push(result)
+        if (results.length === 2) completed.resolve()
+      },
+      api: {
+        async create(input) {
+          started.push(input)
+          const data: ShellGetOutput["data"] = {
+            id: `sh_check${started.length}`,
+            status: "exited",
+            command: input.command,
+            cwd: input.cwd ?? location.directory,
+            shell: "bash",
+            file: "/unused",
+            exit: 0,
+            metadata: {},
+            time: { started: 1, completed: 2 },
+          }
+          processes.set(data.id, data)
+          return { location, data }
+        },
+        async get(input) {
+          checked.push(input.location?.directory)
+          const data = processes.get(input.id)
+          if (!data) throw new Error("Unexpected shell id")
+          return { location, data }
+        },
+        async output() {
+          return { location, data: { output: "", cursor: 0, size: 0, truncated: false } }
+        },
+        async remove() {},
+      },
+    }),
+  }))
+
+  try {
+    await scope.run.start({ command: "  " + command + "  " }, [{ command: scoped, cwd: "/repo/pkg" }])
+    await completed.promise
+    expect(started.map((input) => [input.command, input.cwd, input.location])).toEqual([
+      [command, "/repo", location],
+      [scoped, "/repo/pkg", location],
+    ])
+    expect(checked).toEqual([location.directory, location.directory])
+    expect(results.map((item) => [item.command, item.cwd, item.outcome])).toEqual([
+      [command, "/repo", "passed"],
+      [scoped, "/repo/pkg", "passed"],
+    ])
+    expect(scope.run.state()).toMatchObject({ type: "finished", result: { cwd: "/repo/pkg" } })
+  } finally {
+    scope.dispose()
+  }
 })

@@ -340,6 +340,8 @@ import type {
   ExperimentalConfigTestSavedCustomProviderOutput,
   ExperimentalConfigDevelopmentEnvironmentInput,
   ExperimentalConfigDevelopmentEnvironmentOutput,
+  ExperimentalConfigVerificationManifestInput,
+  ExperimentalConfigVerificationManifestOutput,
 } from "./types.js"
 import { ClientError } from "./client-error.js"
 
@@ -1913,6 +1915,18 @@ export function make(options: ClientOptions) {
             {
               method: "GET",
               path: `/api/experimental/config/development-environment`,
+              query: { location: input?.["location"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        verificationManifest: (input?: ExperimentalConfigVerificationManifestInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalConfigVerificationManifestOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/config/verification-manifest`,
               query: { location: input?.["location"] },
               successStatus: 200,
               declaredStatuses: [400, 401, 404],

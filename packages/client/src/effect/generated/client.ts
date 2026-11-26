@@ -336,6 +336,8 @@ import type {
   ExperimentalConfigTestSavedCustomProviderOutput,
   ExperimentalConfigDevelopmentEnvironmentInput,
   ExperimentalConfigDevelopmentEnvironmentOutput,
+  ExperimentalConfigVerificationManifestInput,
+  ExperimentalConfigVerificationManifestOutput,
 } from "../api/api.js"
 import { ClientError } from "./client-error.js"
 
@@ -2081,12 +2083,21 @@ const EndpointExperimentalConfigDevelopmentEnvironment =
       ),
     )
 
+const EndpointExperimentalConfigVerificationManifest =
+  (raw: RawClient["server.config"]) => (input?: ExperimentalConfigVerificationManifestInput) =>
+    preserveEffect<ExperimentalConfigVerificationManifestOutput>()(
+      raw["config.verificationManifest"]({ query: { location: input?.["location"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
 const adaptGroupExperimentalConfig = (raw: RawClient["server.config"]) => ({
   update: EndpointExperimentalConfigUpdate(raw),
   customProviders: EndpointExperimentalConfigCustomProviders(raw),
   probeCustomProvider: EndpointExperimentalConfigProbeCustomProvider(raw),
   testSavedCustomProvider: EndpointExperimentalConfigTestSavedCustomProvider(raw),
   developmentEnvironment: EndpointExperimentalConfigDevelopmentEnvironment(raw),
+  verificationManifest: EndpointExperimentalConfigVerificationManifest(raw),
 })
 
 const adaptClient = (raw: RawClient) => {

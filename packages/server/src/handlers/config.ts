@@ -18,6 +18,7 @@ import { HttpApiBuilder } from "effect/http-api"
 import { Api } from "../api"
 import { requireConnectable } from "./integration"
 import { inspectDevelopmentEnvironment } from "./development-environment"
+import { readVerificationManifest } from "./verification-manifest"
 import { probeCustomProvider, probeStatus, safeProbeText, validateBaseURL, validModelID } from "./custom-provider"
 
 export const ConfigHandler = HttpApiBuilder.group(Api, "server.config", (handlers) =>
@@ -146,6 +147,7 @@ export const ConfigHandler = HttpApiBuilder.group(Api, "server.config", (handler
         }),
       )
       .handle("config.developmentEnvironment", () => inspectDevelopmentEnvironment(fs))
+      .handle("config.verificationManifest", () => readVerificationManifest(fs))
       .handle(
         "config.shells",
         Effect.fn(function* () {

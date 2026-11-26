@@ -24,6 +24,7 @@ import {
   Tasks,
   editVerificationTask,
   evidenceFreshness,
+  verificationCommandKey,
   verificationRevision,
   type CheckEvidence,
   type ProjectTask,
@@ -34,7 +35,13 @@ import { activePreview, canStartPreview, type PreviewState } from "./preview-mac
 import { PreviewCapture } from "./preview-capture"
 import { createPreviewRun } from "./preview-run"
 import { createVerificationDirectory, VerificationDirectory } from "./verification-directory"
-import { canStartVerification, type VerificationResult, type VerificationState } from "./verification-machine"
+import { VerificationManifestDialog } from "./verification-manifest"
+import {
+  canStartVerification,
+  type VerificationCommand,
+  type VerificationResult,
+  type VerificationState,
+} from "./verification-machine"
 import { createVerificationRun } from "./verification-run"
 import { diagnosticProtocol } from "../run-diagnostic"
 
@@ -50,7 +57,12 @@ const RunningPreview = Persistence.struct({
 })
 const LastCheck = Persistence.struct({
   value: Schema.optional(
-    Schema.Struct({ id: Schema.String, command: Schema.String, revision: Schema.optional(Schema.String) }),
+    Schema.Struct({
+      id: Schema.String,
+      command: Schema.String,
+      cwd: Schema.optional(Schema.String),
+      revision: Schema.optional(Schema.String),
+    }),
   ),
 })
 
@@ -126,9 +138,11 @@ export function SessionVerification(props: {
     revision: (signal) => verificationRevision(sdk.api.vcs, props.directory, signal),
     record: (entry) =>
       setEvidence("items", (items) => {
-        const previous = items.find((item) => item.command === entry.command)
+        const key = verificationCommandKey(entry, props.directory)
+        const matches = (item: CheckEvidence) => verificationCommandKey(item, props.directory) === key
+        const previous = items.find(matches)
         if (previous && (previous.checkId === entry.checkId || previous.finishedAt > entry.finishedAt)) return items
-        return [entry, ...items.filter((item) => item.command !== entry.command)]
+        return [entry, ...items.filter((item) => !matches(item))]
       }),
   })
 
@@ -144,7 +158,13 @@ export function SessionVerification(props: {
   const canRun = () => props.canRun() && !directoryMove.busy()
   const requiredTasks = () => tasks.items.filter((task) => task.required && task.command)
   const runDelivery = () => {
-    const [first, ...remaining] = [...new Set(requiredTasks().map((task) => task.command))]
+    const queue = new Map(
+      requiredTasks().map((task) => [
+        verificationCommandKey(task, props.directory),
+        { command: task.command, cwd: task.cwd },
+      ]),
+    )
+    const [first, ...remaining] = queue.values()
     if (first && canRun() && canStartVerification(run.state())) void run.start(first, remaining)
   }
   createEffect(
@@ -275,6 +295,13 @@ function VerificationDialog(props: {
   const language = useLanguage()
   const platform = usePlatform()
   const dialog = useDialog()
+  const server = useServer()
+  const manifestDialogID = uuid()
+  const manifestLifetime = new AbortController()
+  onCleanup(() => {
+    manifestLifetime.abort()
+    dialog.close(manifestDialogID)
+  })
   const previewState = () => props.previewRun?.state()
   const process = () => {
     const current = previewState()
@@ -293,6 +320,7 @@ function VerificationDialog(props: {
   const [name, setName] = createSignal("")
   const [required, setRequired] = createSignal(false)
   const [command, setCommand] = createSignal(props.initial.command)
+  const [cwd, setCwd] = createSignal<string>()
   const [address, setAddress] = createSignal(running?.url ?? props.initial.preview)
   const [startup, setStartup] = createSignal(running?.command ?? props.initial.startup ?? "")
   const previewBusy = () => {
@@ -306,9 +334,9 @@ function VerificationDialog(props: {
   const invalid = () => Boolean(address().trim() && !preview())
   const draft = createMemo(() => {
     const taskName = name().trim()
-    const check = command().trim()
+    const check = cwd() ? command() : command().trim()
     const url = preview() ?? ""
-    if (taskName && !invalid() && (check || url)) {
+    if (taskName && !invalid() && (check.trim() || url)) {
       return { name: taskName, command: check, preview: url, startup: startup().trim() }
     }
   })
@@ -355,7 +383,10 @@ function VerificationDialog(props: {
     const view = workspace.view()
     return props.canRun() && view.status === "ready" ? view.value : undefined
   }
-  const evidenceFor = (text: string) => props.evidence.find((item) => item.command === text)
+  const evidenceFor = (task: VerificationCommand) => {
+    const key = verificationCommandKey(task, props.directory)
+    return props.evidence.find((item) => verificationCommandKey(item, props.directory) === key)
+  }
   const requiredTasks = () => props.tasks.filter((task) => task.required && task.command)
   const fillTask = (fields?: ProjectTaskPreset, saved?: ProjectTask) => {
     const task = editVerificationTask(fields, saved)
@@ -363,6 +394,7 @@ function VerificationDialog(props: {
     setName(task.name)
     setRequired(task.required)
     setCommand(task.command)
+    setCwd(task.cwd)
     setStartup(task.startup)
     setAddress(task.preview)
   }
@@ -372,9 +404,38 @@ function VerificationDialog(props: {
   }
   const busy = () => state().type === "starting" || state().type === "tracking" || state().type === "stopping"
   const taskControlsBusy = () => busy() || previewBusy() || props.directoryMove.busy()
-  const activeCommand = () => {
+  const openManifest = () => {
+    void dialog.push(
+      () => (
+        <ServerProvider conn={server.conn}>
+          <VerificationManifestDialog
+            directory={props.directory}
+            imported={(id) => props.tasks.some((task) => task.id === "git:" + id)}
+            canImport={() => !taskControlsBusy()}
+            onImport={(entry) => {
+              const task = {
+                id: "git:" + entry.id,
+                name: entry.name,
+                command: entry.command,
+                cwd: entry.directory,
+                preview: "",
+                startup: "",
+                required: false,
+              }
+              props.saveTask(task)
+              fillTask(task, task)
+            }}
+          />
+        </ServerProvider>
+      ),
+      undefined,
+      manifestDialogID,
+      manifestLifetime.signal,
+    )
+  }
+  const activeCheck = () => {
     const current = state()
-    return "check" in current ? current.check.command : undefined
+    return "check" in current ? current.check : result()
   }
 
   const attach = (result: VerificationResult) => {
@@ -457,7 +518,7 @@ function VerificationDialog(props: {
                   {language.t("session.verification.delivery", {
                     passed: String(
                       requiredTasks().filter((task) => {
-                        const record = evidenceFor(task.command)
+                        const record = evidenceFor(task)
                         return (
                           record?.outcome === "passed" && evidenceFreshness(record, currentRevision()) === "current"
                         )
@@ -469,7 +530,7 @@ function VerificationDialog(props: {
                 <ul class="flex flex-col gap-1 pt-1">
                   <For each={requiredTasks()}>
                     {(task) => {
-                      const record = () => evidenceFor(task.command)
+                      const record = () => evidenceFor(task)
                       return (
                         <li class="break-words">
                           {task.name} ·{" "}
@@ -517,27 +578,32 @@ function VerificationDialog(props: {
                   const task = draft()
                   if (!task) return
                   const id = selected() || uuid()
-                  props.saveTask({ ...task, id, required: required() && !!task.command })
+                  props.saveTask({ ...task, id, cwd: cwd(), required: required() && !!task.command.trim() })
                   setSelected(id)
                 }}
               >
                 {language.t("session.verification.saveTask")}
               </Button>
-              <Button
-                variant="neutral"
-                disabled={taskControlsBusy() || !presetsReady() || !draft()}
-                onClick={() => {
-                  const task = draft()
-                  if (!presetsReady() || !task) return
-                  setPresets("items", (items) =>
-                    items.some((item) => item.name === task.name)
-                      ? items.map((item) => (item.name === task.name ? task : item))
-                      : [...items, task],
-                  )
-                  setSelectedPreset(task.name)
-                }}
-              >
-                {language.t(existingPreset() ? "session.verification.updatePreset" : "session.verification.savePreset")}
+              <Show when={!cwd()}>
+                <Button
+                  variant="neutral"
+                  disabled={taskControlsBusy() || !presetsReady() || !draft()}
+                  onClick={() => {
+                    const task = draft()
+                    if (!presetsReady() || !task) return
+                    setPresets("items", (items) =>
+                      items.some((item) => item.name === task.name)
+                        ? items.map((item) => (item.name === task.name ? task : item))
+                        : [...items, task],
+                    )
+                    setSelectedPreset(task.name)
+                  }}
+                >
+                  {language.t(existingPreset() ? "session.verification.updatePreset" : "session.verification.savePreset")}
+                </Button>
+              </Show>
+              <Button variant="neutral" disabled={taskControlsBusy()} onClick={openManifest}>
+                {language.t("session.verification.manifest.open")}
               </Button>
               <Show when={selected()}>
                 <Button
@@ -594,7 +660,7 @@ function VerificationDialog(props: {
           <DevelopmentEnvironmentPanel
             directory={props.directory}
             expanded={!props.initial.command && !props.initial.startup}
-            checkDisabled={busy()}
+            checkDisabled={busy() || !!cwd()}
             onCheck={setCommand}
             preview={
               props.previewRun && {
@@ -608,6 +674,16 @@ function VerificationDialog(props: {
               }
             }
           />
+          <Show when={cwd()}>
+            {(directory) => (
+              <div class="flex flex-col gap-1 text-12-regular text-v2-text-text-muted">
+                <span>{language.t("session.verification.manifest.workingDirectory")}</span>
+                <code class="break-all text-v2-text-text-base" dir="auto">
+                  {directory()}
+                </code>
+              </div>
+            )}
+          </Show>
           <TextField
             label={language.t("session.verification.command")}
             value={command()}
@@ -670,7 +746,7 @@ function VerificationDialog(props: {
             <Button
               variant="neutral"
               disabled={!command().trim() || !canStartVerification(state()) || !props.canRun()}
-              onClick={() => void props.run.start(command())}
+              onClick={() => void props.run.start({ command: command(), cwd: cwd() })}
             >
               {language.t("session.verification.run")}
             </Button>
@@ -699,7 +775,7 @@ function VerificationDialog(props: {
               </span>
             </Show>
           </div>
-          <Show when={evidenceFor(command().trim())}>
+          <Show when={evidenceFor({ command: command(), cwd: cwd() })}>
             {(record) => {
               const freshness = () => evidenceFreshness(record(), currentRevision())
               return (
@@ -720,11 +796,14 @@ function VerificationDialog(props: {
               )
             }}
           </Show>
-          <Show when={activeCommand() ?? result()?.command}>
-            {(text) => (
-              <code class="break-all whitespace-pre-wrap text-v2-text-text-muted" dir="auto">
-                {text()}
-              </code>
+          <Show when={activeCheck()}>
+            {(check) => (
+              <div class="flex min-w-0 flex-col gap-1 text-v2-text-text-muted">
+                <Show when={check().cwd}>
+                  {(directory) => <code class="break-all" dir="auto">{directory()}</code>}
+                </Show>
+                <code class="break-all whitespace-pre-wrap" dir="auto">{check().command}</code>
+              </div>
             )}
           </Show>
           <Show when={result()}>
@@ -778,7 +857,7 @@ function VerificationDialog(props: {
         </Button>
         <Button
           variant="submit"
-          disabled={props.directoryMove.busy() || invalid() || !changed()}
+          disabled={props.directoryMove.busy() || !!cwd() || invalid() || !changed()}
           onClick={() =>
             props.save({ command: command().trim(), preview: preview() ?? "", startup: startup().trim() || undefined })
           }

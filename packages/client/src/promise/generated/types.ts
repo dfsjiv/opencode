@@ -428,6 +428,14 @@ export type WorktreeDirectory = { directory: AbsolutePath; strategy?: string }
 
 export type WorktreeInfo = { directory: AbsolutePath }
 
+export type VerificationManifestTask = {
+  id: string
+  name: string
+  command: string
+  cwd: string
+  directory: AbsolutePath
+}
+
 export type LocationPublicInfo = {
   directory: AbsolutePath
   project: { id: ProjectID; directory: AbsolutePath; canonical: AbsolutePath }
@@ -1109,6 +1117,16 @@ export type V2EventServerConnected = {
 export type ReferenceSource = ReferenceLocalSource | ReferenceGitSource
 
 export type WorktreeList = Array<WorktreeDirectory>
+
+export type VerificationManifestResult =
+  | { status: "missing" }
+  | {
+      status: "invalid"
+      source: AbsolutePath
+      reason: "unreadable" | "format" | "duplicate" | "directory"
+      taskID?: string
+    }
+  | { status: "ready"; source: AbsolutePath; root: AbsolutePath; tasks: Array<VerificationManifestTask> }
 
 export type SessionMessageModelSelected = {
   id: SessionMessageID
@@ -5084,6 +5102,12 @@ export type ExperimentalConfigDevelopmentEnvironmentInput = {
 }
 
 export type ExperimentalConfigDevelopmentEnvironmentOutput = DevelopmentEnvironmentInfo
+
+export type ExperimentalConfigVerificationManifestInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalConfigVerificationManifestOutput = VerificationManifestResult
 
 /** @deprecated Use `ExperimentalSessionStatsInput`. Removed in the next minor. */
 export type SessionStatsInput = ExperimentalSessionStatsInput

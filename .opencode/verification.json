@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "app-typecheck",
+      "name": "App typecheck",
+      "command": "bun run typecheck",
+      "cwd": "packages/app"
+    },
+    {
+      "id": "desktop-typecheck",
+      "name": "Desktop typecheck",
+      "command": "bun run typecheck",
+      "cwd": "packages/desktop"
+    }
+  ]
+}

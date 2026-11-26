@@ -1,15 +1,15 @@
 import type { ShellGetOutput } from "@opencode/client/promise"
 
-export type VerificationCheck = { id: string; command: string; revision?: string }
-export type VerificationResult = {
-  command: string
+export type VerificationCommand = { command: string; cwd?: string }
+export type VerificationCheck = VerificationCommand & { id: string; revision?: string }
+export type VerificationResult = VerificationCommand & {
   outcome: "passed" | "failed" | "timeout" | "stopped" | "unknown"
   exit?: number
   output?: string
   truncated: boolean
 }
 
-export type VerificationState = { attempt: number; pending?: readonly string[] } & (
+export type VerificationState = { attempt: number; pending?: readonly VerificationCommand[] } & (
   | { type: "idle" | "starting" | "startFailed" | "missing" | "stopped" }
   | { type: "tracking"; check: VerificationCheck }
   | { type: "unavailable" | "stopping"; check: VerificationCheck }
@@ -18,7 +18,7 @@ export type VerificationState = { attempt: number; pending?: readonly string[] }
 )
 
 export type VerificationEvent =
-  | { type: "start"; pending?: readonly string[] }
+  | { type: "start"; pending?: readonly VerificationCommand[] }
   | { type: "stop" | "retry" | "dispose" }
   | { type: "restore"; check: VerificationCheck }
   | { type: "created"; attempt: number; check: VerificationCheck }
@@ -61,7 +61,7 @@ export function transitionVerification(state: VerificationState, event: Verifica
 }
 
 export function verificationResult(
-  info: Pick<ShellGetOutput["data"], "command" | "status" | "exit">,
+  info: VerificationCommand & Pick<ShellGetOutput["data"], "status" | "exit">,
   output?: { output: string; truncated: boolean },
 ): VerificationResult {
   const outcome =
@@ -76,6 +76,7 @@ export function verificationResult(
             : "failed"
   return {
     command: info.command,
+    ...(info.cwd === undefined ? {} : { cwd: info.cwd }),
     outcome,
     exit: info.exit,
     output: output?.output,

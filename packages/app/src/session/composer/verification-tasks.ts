@@ -1,6 +1,8 @@
+import { comparablePath } from "@opencode/util/path"
 import { Schema } from "effect"
 import { Persistence } from "@/runtime/persistence/schema"
 import type { useServerSDK } from "@/runtime/server/client"
+import type { VerificationCommand } from "./verification-machine"
 
 const TaskFields = {
   name: Schema.String,
@@ -10,7 +12,9 @@ const TaskFields = {
 }
 
 export const Tasks = Persistence.struct({
-  items: Schema.Array(Schema.Struct({ ...TaskFields, id: Schema.String, required: Schema.Boolean })),
+  items: Schema.Array(
+    Schema.Struct({ ...TaskFields, id: Schema.String, required: Schema.Boolean, cwd: Schema.optional(Schema.String) }),
+  ),
 })
 
 export const TaskPresets = Persistence.struct({
@@ -21,6 +25,7 @@ export const Evidence = Persistence.struct({
   items: Schema.Array(
     Schema.Struct({
       command: Schema.String,
+      cwd: Schema.optional(Schema.String),
       checkId: Schema.optional(Schema.String),
       outcome: Schema.Literals(["passed", "failed", "timeout", "stopped", "unknown"]),
       revision: Schema.optional(Schema.String),
@@ -33,7 +38,7 @@ export type ProjectTask = (typeof Tasks.Type.items)[number]
 export type ProjectTaskPreset = (typeof TaskPresets.Type.items)[number]
 export type CheckEvidence = (typeof Evidence.Type.items)[number]
 
-export function editVerificationTask(fields?: ProjectTaskPreset, saved?: Pick<ProjectTask, "id" | "required">) {
+export function editVerificationTask(fields?: ProjectTaskPreset, saved?: Pick<ProjectTask, "id" | "required" | "cwd">) {
   return {
     name: fields?.name ?? "",
     command: fields?.command ?? "",
@@ -41,7 +46,14 @@ export function editVerificationTask(fields?: ProjectTaskPreset, saved?: Pick<Pr
     startup: fields?.startup ?? "",
     id: saved?.id ?? "",
     required: saved?.required ?? false,
+    ...(saved?.cwd === undefined ? {} : { cwd: saved.cwd }),
   }
+}
+
+export function verificationCommandKey(task: VerificationCommand, directory: string) {
+  const cwd = comparablePath(task.cwd ?? directory)
+  const command = task.cwd === undefined ? task.command.trim() : task.command
+  return JSON.stringify([command, /^[a-z]:\//i.test(cwd) || cwd.startsWith("//") ? cwd.toLowerCase() : cwd])
 }
 
 /** Compare the server's reported working diff. Keep only its digest in local storage. */

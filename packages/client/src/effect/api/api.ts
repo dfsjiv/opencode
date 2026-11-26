@@ -2947,12 +2947,40 @@ export type ExperimentalConfigDevelopmentEnvironmentOperation<E = never> = (
   input?: ExperimentalConfigDevelopmentEnvironmentInput,
 ) => Effect.Effect<ExperimentalConfigDevelopmentEnvironmentOutput, E>
 
+export type ExperimentalConfigVerificationManifestInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+export type ExperimentalConfigVerificationManifestOutput =
+  | { readonly status: "missing" }
+  | {
+      readonly status: "invalid"
+      readonly source: AbsolutePath
+      readonly reason: "unreadable" | "format" | "duplicate" | "directory"
+      readonly taskID?: string | undefined
+    }
+  | {
+      readonly status: "ready"
+      readonly source: AbsolutePath
+      readonly root: AbsolutePath
+      readonly tasks: ReadonlyArray<{
+        readonly id: string
+        readonly name: string
+        readonly command: string
+        readonly cwd: string
+        readonly directory: AbsolutePath
+      }>
+    }
+export type ExperimentalConfigVerificationManifestOperation<E = never> = (
+  input?: ExperimentalConfigVerificationManifestInput,
+) => Effect.Effect<ExperimentalConfigVerificationManifestOutput, E>
+
 export interface ExperimentalConfigApi<E = never> {
   readonly update: ExperimentalConfigUpdateOperation<E>
   readonly customProviders: ExperimentalConfigCustomProvidersOperation<E>
   readonly probeCustomProvider: ExperimentalConfigProbeCustomProviderOperation<E>
   readonly testSavedCustomProvider: ExperimentalConfigTestSavedCustomProviderOperation<E>
   readonly developmentEnvironment: ExperimentalConfigDevelopmentEnvironmentOperation<E>
+  readonly verificationManifest: ExperimentalConfigVerificationManifestOperation<E>
 }
 
 /** @deprecated Use `ExperimentalSessionStatsInput`. Removed in the next minor. */

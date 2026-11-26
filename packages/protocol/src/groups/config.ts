@@ -1,6 +1,7 @@
 import { Config } from "@opencode/schema/config"
 import { ConfigShell } from "@opencode/schema/config/shell"
 import { DevelopmentEnvironment } from "@opencode/schema/config/development-environment"
+import { VerificationManifest } from "@opencode/schema/config/verification-manifest"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
 import { LocationQuery, locationQueryOpenApi } from "./location.js"
@@ -99,6 +100,20 @@ export const ConfigGroup = HttpApiGroup.make("server.config")
           summary: "Inspect the development environment",
           description:
             "Experimental: may change without compatibility guarantees. Detect project scripts and available tools without executing commands.",
+        }),
+      ),
+  )
+  .add(
+    HttpApiEndpoint.get("config.verificationManifest", "/api/experimental/config/verification-manifest", {
+      query: LocationQuery,
+      success: VerificationManifest.Result,
+    })
+      .annotateMerge(locationQueryOpenApi)
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "experimental.config.verificationManifest",
+          summary: "Read a checkout's verification manifest",
+          description: "List checkout-local verification tasks and working directories for review without running commands.",
         }),
       ),
   )
