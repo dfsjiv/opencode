@@ -42,6 +42,7 @@ export function createVerificationDirectory(input: {
         server: server.conn,
         location: { directory: input.directory },
         title: language.t("session.verification.directoryChange"),
+        stacked: true,
         onSelect: (result) =>
           dispatch({
             type: "picked",
