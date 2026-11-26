@@ -2,17 +2,19 @@ import { Schema } from "effect"
 import { Persistence } from "@/runtime/persistence/schema"
 import type { useServerSDK } from "@/runtime/server/client"
 
+const TaskFields = {
+  name: Schema.String,
+  command: Schema.String,
+  preview: Schema.String,
+  startup: Schema.String,
+}
+
 export const Tasks = Persistence.struct({
-  items: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      name: Schema.String,
-      command: Schema.String,
-      preview: Schema.String,
-      startup: Schema.String,
-      required: Schema.Boolean,
-    }),
-  ),
+  items: Schema.Array(Schema.Struct({ ...TaskFields, id: Schema.String, required: Schema.Boolean })),
+})
+
+export const TaskPresets = Persistence.struct({
+  items: Schema.Array(Schema.Struct(TaskFields)),
 })
 
 export const Evidence = Persistence.struct({
@@ -28,7 +30,19 @@ export const Evidence = Persistence.struct({
 })
 
 export type ProjectTask = (typeof Tasks.Type.items)[number]
+export type ProjectTaskPreset = (typeof TaskPresets.Type.items)[number]
 export type CheckEvidence = (typeof Evidence.Type.items)[number]
+
+export function editVerificationTask(fields?: ProjectTaskPreset, saved?: Pick<ProjectTask, "id" | "required">) {
+  return {
+    name: fields?.name ?? "",
+    command: fields?.command ?? "",
+    preview: fields?.preview ?? "",
+    startup: fields?.startup ?? "",
+    id: saved?.id ?? "",
+    required: saved?.required ?? false,
+  }
+}
 
 /** Compare the server's reported working diff. Keep only its digest in local storage. */
 export async function verificationRevision(

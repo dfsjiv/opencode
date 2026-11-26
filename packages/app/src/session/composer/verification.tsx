@@ -20,11 +20,14 @@ import { showToast } from "@/shell/notifications/toast"
 import { createExtensionLoad } from "@/settings/extension-load"
 import {
   Evidence,
+  TaskPresets,
   Tasks,
+  editVerificationTask,
   evidenceFreshness,
   verificationRevision,
   type CheckEvidence,
   type ProjectTask,
+  type ProjectTaskPreset,
 } from "./verification-tasks"
 import { DevelopmentEnvironmentPanel } from "./development-environment"
 import { activePreview, canStartPreview, type PreviewState } from "./preview-machine"
@@ -182,6 +185,7 @@ export function SessionVerification(props: {
     dialog.show(
       () => (
         <VerificationDialog
+          project={props.project}
           directory={props.directory}
           directoryMove={directoryMove}
           initial={settings}
@@ -249,6 +253,7 @@ export function SessionVerification(props: {
 }
 
 function VerificationDialog(props: {
+  project: string
   directory: string
   directoryMove: ReturnType<typeof createVerificationDirectory>
   initial: typeof Settings.Type
@@ -275,6 +280,13 @@ function VerificationDialog(props: {
   }
   const running = process()
   const sdk = useServerSDK()
+  const [presets, setPresets, , presetsReady] = persisted(
+    Persist.serverWorkspace(sdk.scope, props.project, "verification-task-presets.v1"),
+    TaskPresets,
+    { items: [] },
+  )
+  const [selectedPreset, setSelectedPreset] = createSignal("")
+  const preset = () => presets.items.find((item) => item.name === selectedPreset())
   const [selected, setSelected] = createSignal("")
   const [name, setName] = createSignal("")
   const [required, setRequired] = createSignal(false)
@@ -289,13 +301,22 @@ function VerificationDialog(props: {
     const url = URL.parse(address().trim())
     if (url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password) return url.href
   })
+  const invalid = () => Boolean(address().trim() && !preview())
+  const draft = createMemo(() => {
+    const taskName = name().trim()
+    const check = command().trim()
+    const url = preview() ?? ""
+    if (taskName && !invalid() && (check || url)) {
+      return { name: taskName, command: check, preview: url, startup: startup().trim() }
+    }
+  })
+  const existingPreset = () => presets.items.some((item) => item.name === draft()?.name)
   const openAddress = () => process()?.url ?? preview()
   const captureTarget = createMemo(() => {
     const capture = platform.capturePreview
     const url = localPreviewURL(openAddress() ?? "")
     if (props.previewRun && capture && url) return { url: url.href, capture }
   })
-  const invalid = () => Boolean(address().trim() && !preview())
   const changed = () =>
     command().trim() !== props.initial.command ||
     (preview() ?? "") !== props.initial.preview ||
@@ -334,16 +355,21 @@ function VerificationDialog(props: {
   }
   const evidenceFor = (text: string) => props.evidence.find((item) => item.command === text)
   const requiredTasks = () => props.tasks.filter((task) => task.required && task.command)
+  const fillTask = (fields?: ProjectTaskPreset, saved?: ProjectTask) => {
+    const task = editVerificationTask(fields, saved)
+    setSelected(task.id)
+    setName(task.name)
+    setRequired(task.required)
+    setCommand(task.command)
+    setStartup(task.startup)
+    setAddress(task.preview)
+  }
   const selectTask = (id: string) => {
     const task = props.tasks.find((item) => item.id === id)
-    setSelected(task?.id ?? "")
-    setName(task?.name ?? "")
-    setRequired(task?.required ?? false)
-    setCommand(task?.command ?? "")
-    setStartup(task?.startup ?? "")
-    setAddress(task?.preview ?? "")
+    fillTask(task, task)
   }
   const busy = () => state().type === "starting" || state().type === "tracking" || state().type === "stopping"
+  const taskControlsBusy = () => busy() || previewBusy() || props.directoryMove.busy()
   const activeCommand = () => {
     const current = state()
     return "check" in current ? current.check.command : undefined
@@ -399,7 +425,7 @@ function VerificationDialog(props: {
               <select
                 class="min-w-0 rounded-md border border-v2-border-border-base bg-transparent p-2"
                 value={selected()}
-                disabled={busy() || previewBusy() || props.directoryMove.busy()}
+                disabled={taskControlsBusy()}
                 onChange={(event) => selectTask(event.currentTarget.value)}
               >
                 <option value="">{language.t("session.verification.customTask")}</option>
@@ -484,21 +510,32 @@ function VerificationDialog(props: {
             <div class="flex flex-wrap gap-2">
               <Button
                 variant="neutral"
-                disabled={props.directoryMove.busy() || !name().trim() || invalid() || !(command().trim() || preview())}
+                disabled={props.directoryMove.busy() || !draft()}
                 onClick={() => {
+                  const task = draft()
+                  if (!task) return
                   const id = selected() || uuid()
-                  props.saveTask({
-                    id,
-                    name: name().trim(),
-                    command: command().trim(),
-                    preview: preview() ?? "",
-                    startup: startup().trim(),
-                    required: required() && !!command().trim(),
-                  })
+                  props.saveTask({ ...task, id, required: required() && !!task.command })
                   setSelected(id)
                 }}
               >
                 {language.t("session.verification.saveTask")}
+              </Button>
+              <Button
+                variant="neutral"
+                disabled={taskControlsBusy() || !presetsReady() || !draft()}
+                onClick={() => {
+                  const task = draft()
+                  if (!presetsReady() || !task) return
+                  setPresets("items", (items) =>
+                    items.some((item) => item.name === task.name)
+                      ? items.map((item) => (item.name === task.name ? task : item))
+                      : [...items, task],
+                  )
+                  setSelectedPreset(task.name)
+                }}
+              >
+                {language.t(existingPreset() ? "session.verification.updatePreset" : "session.verification.savePreset")}
               </Button>
               <Show when={selected()}>
                 <Button
@@ -513,6 +550,44 @@ function VerificationDialog(props: {
                 </Button>
               </Show>
             </div>
+            <Show when={presetsReady() && presets.items.length > 0}>
+              <label class="flex flex-col gap-1 text-12-regular text-v2-text-text-base">
+                {language.t("session.verification.presets")}
+                <select
+                  class="min-w-0 rounded-md border border-v2-border-border-base bg-transparent p-2"
+                  value={selectedPreset()}
+                  disabled={taskControlsBusy()}
+                  onChange={(event) => setSelectedPreset(event.currentTarget.value)}
+                >
+                  <option value="">{language.t("session.verification.pickPreset")}</option>
+                  <For each={presets.items}>{(item) => <option value={item.name}>{item.name}</option>}</For>
+                </select>
+              </label>
+              <div class="flex flex-wrap gap-2">
+                <Button
+                  variant="neutral"
+                  disabled={taskControlsBusy() || !preset()}
+                  onClick={() => {
+                    const item = preset()
+                    if (item) fillTask(item)
+                  }}
+                >
+                  {language.t("session.verification.loadPreset")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  disabled={taskControlsBusy() || !preset()}
+                  onClick={() => {
+                    const item = preset()
+                    if (!item) return
+                    setPresets("items", (items) => items.filter((candidate) => candidate.name !== item.name))
+                    setSelectedPreset("")
+                  }}
+                >
+                  {language.t("session.verification.removePreset")}
+                </Button>
+              </div>
+            </Show>
           </div>
           <DevelopmentEnvironmentPanel
             directory={props.directory}
