@@ -19,9 +19,12 @@ bun run test:desktop-verification
 
 The smoke test launches the real Electron developer build, creates two Git worktrees, and checks that a
 linked worktree can reuse a saved template while keeping its delivery checklist separate. It checks
-repository task import and command execution from the confirmed subdirectory. A second OpenCode
-service on loopback exercises cancelling and confirming a remote directory change while retaining the
-session ID and history.
+repository task import and command execution from the confirmed subdirectory. It fails a delivery
+check, fixes its input, and reruns the same batch. After restarting Electron with the same profile,
+it opens both reports, compares their IDs and output, and checks that another session in the same
+worktree shares them. The linked worktree has its own history. A second OpenCode service on
+loopback verifies server isolation and exercises cancelling and confirming a remote directory
+change while retaining the session ID and history.
 
 The test uses Playwright through Electron's debugging port. It requires Git, a display, and the same
 Bun and Node setup as developer mode. Each run writes its isolated profiles, fixture, and diagnostic

@@ -1,6 +1,9 @@
 import { expect, type Locator, type Page } from "@playwright/test"
 import type { OpenCodeClient } from "@opencode/client"
+import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
+
+const reportCommand = "node verify-readme.cjs"
 
 const primaryTitle = "QA Template Primary"
 
@@ -42,8 +45,6 @@ export async function runVerificationFlows(
   page: Page,
   fixture: { primary: string; secondary: string; relativeCwd: string; manifestCommand: string; manifestName: string },
   local: OpenCodeClient,
-  remote: OpenCodeClient,
-  connection: { url: string; password: string },
 ) {
   await assertUI(page.getByRole("button", { name: home })).toBeVisible()
 
@@ -89,7 +90,7 @@ export async function runVerificationFlows(
   await click(button(linked, saveTask))
   await assertUI(tasks.locator("option")).toHaveCount(2)
   await click(button(linked, runCheck))
-  await assertUI(linked.locator("pre").filter({ hasText: directoryPattern(fixture.secondary, false) })).toBeVisible()
+  await assertUI(linked.locator("pre:visible").filter({ hasText: directoryPattern(fixture.secondary, false) })).toBeVisible()
   await assertUI(linked.getByText(passed)).toBeVisible()
   console.log("Linked worktree reused the preset, kept checklist opt-in local, and ran Git in its own checkout.")
 
@@ -116,7 +117,7 @@ export async function runVerificationFlows(
   await assertUI(checklist).not.toBeChecked()
   await assertUI(linked.getByRole("textbox", { name: checkCommand })).toHaveValue(fixture.manifestCommand)
   await click(button(linked, runCheck))
-  await assertUI(linked.locator("pre").filter({ hasText: /^packages\/example\/\s*$/ })).toBeVisible()
+  await assertUI(linked.locator("pre:visible").filter({ hasText: /^packages\/example\/\s*$/ })).toBeVisible()
   await assertUI(linked.getByText(passed)).toBeVisible()
   await closeVerification(linked)
   console.log("Repository import displayed both command and linked-checkout directory, needed confirmation, and ran there.")
@@ -126,8 +127,119 @@ export async function runVerificationFlows(
   const primary = await openVerification(page)
   await select(primary.getByRole("combobox", { name: localize("Project tasks", "项目任务") }), { label: presetName })
   await assertUI(primary.getByRole("checkbox", { name: required })).toBeChecked()
-  await closeVerification(primary)
+  const checks = primary.getByRole("combobox", { name: localize("Project tasks", "项目任务") })
 
+  for (const [name, command] of [["QA README", reportCommand], ["QA status", "git status --short --branch"]]) {
+    await select(checks, { label: await checks.locator('option[value=""]').innerText() })
+    await fill(primary.getByRole("textbox", { name: taskName }), name)
+    await fill(primary.getByRole("textbox", { name: checkCommand }), command)
+    await click(primary.getByRole("checkbox", { name: required }))
+    await click(button(primary, saveTask))
+    await assertUI(checks.locator("option:checked")).toHaveText(name)
+  }
+
+  const runDelivery = button(primary, localize("Run delivery checks", "运行交付检查"))
+  await click(runDelivery)
+  await assertUI(primary.getByRole("status").getByText(localize("Last check failed", "上次检查失败"))).toBeVisible()
+  await writeFile(join(fixture.primary, fixture.relativeCwd, "README.md"), "ready for delivery\n")
+  await click(runDelivery)
+  const reportIDs = await checkPrimaryHistory(primary, fixture.primary)
+  await closeVerification(primary)
+  console.log("Primary worktree retained the failed batch (including its unrun check) and the repaired rerun.")
+
+  return reportIDs
+}
+
+async function expandReports(dialog: Locator) {
+  const summary = dialog.locator("summary").filter({ hasText: localize("Delivery reports", "交付报告") })
+  const section = summary.locator("..")
+
+  if (await section.getAttribute("open") === null) await click(summary)
+
+  return section.getByRole("article")
+}
+
+async function expandReport(article: Locator) {
+  const header = article.locator("summary").first()
+
+  if (await header.locator("..").getAttribute("open") === null) await click(header)
+
+  return header
+}
+
+async function checkPrimaryHistory(dialog: Locator, directory: string) {
+  const reports = await expandReports(dialog)
+  await assertUI(reports).toHaveCount(2)
+  const latest = reports.nth(0)
+  const first = reports.nth(1)
+  const latestHeader = await expandReport(latest)
+  const firstHeader = await expandReport(first)
+  await assertUI(latestHeader).toContainText(/passed|通过/i)
+  await assertUI(firstHeader).toContainText(/failed|失败/i)
+
+  for (const report of [latest, first]) {
+    await assertUI(report).toContainText(directoryPattern(directory, false))
+    await assertUI(report.getByText(reportCommand, { exact: true })).toBeVisible()
+    await assertUI(report.getByText("git status --short --branch", { exact: true })).toBeVisible()
+  }
+
+  await assertUI(first.locator("pre").filter({ hasText: "QA_REPORT_MISSING_README" })).toBeVisible()
+  await assertUI(first.getByText(localize("Not run", "未运行"))).toBeVisible()
+  await assertUI(latest.locator("pre").filter({ hasText: "QA_REPORT_REPAIRED" })).toBeVisible()
+  await assertUI(latest.locator("pre").filter({ hasText: "## main" })).toBeVisible()
+
+  const ids = await Promise.all([latestHeader, firstHeader].map(async (header) => {
+    const id = await header.locator("code").getAttribute("title")
+
+    if (!id) throw new Error("Missing delivery report ID")
+
+    return id
+  }))
+
+  expect(new Set(ids).size).toBe(2)
+
+  return ids
+}
+
+export async function checkRestartedHistory(
+  page: Page,
+  fixture: { primary: string; secondary: string },
+  before: string[],
+  local: OpenCodeClient,
+) {
+  await openSession(page, primaryTitle)
+  const primary = await openVerification(page)
+  expect(await checkPrimaryHistory(primary, fixture.primary)).toEqual(before)
+  await closeVerification(primary)
+  await openSession(page, secondaryTitle)
+  const linked = await openVerification(page)
+  const reports = await expandReports(linked)
+  await assertUI(reports).toHaveCount(2)
+  const manifest = reports.nth(0)
+  const rootCheck = reports.nth(1)
+  await expandReport(manifest)
+  await expandReport(rootCheck)
+  await assertUI(manifest.locator("pre").filter({ hasText: /^packages\/example\/\s*$/ })).toBeVisible()
+  await assertUI(rootCheck.locator("pre").filter({ hasText: directoryPattern(fixture.secondary, false) })).toBeVisible()
+  await assertUI(reports.getByText(reportCommand, { exact: true })).toHaveCount(0)
+
+  for (const id of before) await assertUI(reports.locator(`summary code[title="${id}"]`)).toHaveCount(0)
+  await closeVerification(linked)
+  const sameTree = "QA Fresh Session in Primary"
+  await local.session.create({ title: sameTree, location: { directory: fixture.primary } })
+  await openSession(page, sameTree)
+  const fresh = await openVerification(page)
+  expect(await checkPrimaryHistory(fresh, fixture.primary)).toEqual(before)
+  await closeVerification(fresh)
+  console.log("Restarted Electron restored primary report IDs " + before.join(", ") + " with their original outputs in both the original and a new session; the linked worktree showed only its two own checks.")
+}
+
+export async function runRemoteVerification(
+  page: Page,
+  fixture: { primary: string; secondary: string },
+  remote: OpenCodeClient,
+  connection: { url: string; password: string },
+) {
   const remoteSession = await remote.session.create({ title: remoteTitle, location: { directory: fixture.primary } })
   await remote.session.shell({ sessionID: remoteSession.id, command: "echo " + marker })
   const history = () => remote.message.list({ sessionID: remoteSession.id })
@@ -137,6 +249,9 @@ export async function runVerificationFlows(
   await openSession(page, remoteTitle, remoteName)
   const remoteDialog = await openVerification(page)
   await assertUI(remoteDialog.getByText(directoryPattern(fixture.primary))).toBeVisible()
+  const remoteReports = await expandReports(remoteDialog)
+  await assertUI(remoteDialog.getByText(localize("No delivery reports yet\\.", "尚无交付报告。"))).toBeVisible()
+  await assertUI(remoteReports).toHaveCount(0)
   const picker = page.getByRole("dialog", { name: changeFolder })
   const move = button(remoteDialog, localize("Move session", "确认移动会话"))
   const directory = async () => (await remote.session.get({ sessionID: remoteSession.id })).location.directory

@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto"
 import { closeSync, openSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { dirname, delimiter, join, resolve } from "node:path"
-import { runVerificationFlows } from "./verification-flows"
+import { checkRestartedHistory, runRemoteVerification, runVerificationFlows } from "./verification-flows"
 
 const root = resolve(import.meta.dirname, "../../..")
 
@@ -70,73 +70,34 @@ try {
   )
 
   remote = remoteProcess
-  desktop = start(
-    [process.execPath, "run", "dev:desktop", "--build-server"],
-    {
-      ...localEnv,
-      OPENCODE_DESKTOP_TEST_ROOT: desktopRoot,
-      OPENCODE_DESKTOP_ISOLATED_SERVER: "1",
-      OPENCODE_DESKTOP_REUSE_SERVER: "0",
-      OPENCODE_DESKTOP_REMOTE_DEBUGGING_PORT: "0",
-      OPENCODE_DESKTOP_DISABLE_PROTOCOL_REGISTRATION: "1",
-    },
-    join(profile, "desktop.log"),
-    "desktop",
-  )
-
-  const [local, remoteUrl, debugUrl] = await Promise.all([
-    waitFor("desktop service", desktop, () => Service.discover({ file: localServiceFile })),
-    remoteAddress(remoteProcess),
-    waitFor("Electron debugger", desktop, async () => {
-      const debug = await readFile(join(desktopRoot, "session", "DevToolsActivePort"), "utf8").catch(() => "")
-      const port = Number(debug.split(/\r?\n/, 1)[0])
-
-      if (port > 0) return "http://127.0.0.1:" + port
-    }),
-  ])
-
-  const localAPI = OpenCode.make({ baseUrl: local.url, headers: Service.headers(local) })
+  const [first, remoteUrl] = await Promise.all([launchDesktop(localEnv), remoteAddress(remoteProcess)])
 
   const remoteAPI = OpenCode.make({
     baseUrl: remoteUrl,
     headers: { authorization: "Basic " + Buffer.from("opencode:" + remotePassword).toString("base64") },
   })
 
-  browser = await chromium.connectOverCDP(debugUrl, { noDefaults: true, timeout: readyTimeout })
-  const desktopBrowser = browser
-
-  const page = await waitFor("Electron renderer", desktop, async () =>
-    desktopBrowser
-      .contexts()
-      .flatMap((context) => context.pages())
-      .find((candidate) => /^https?:\/\/(?:127\.0\.0\.1|localhost):\d+\//.test(candidate.url())),
-  )
-
-  page.setDefaultTimeout(25_000)
+  let current = first
 
   try {
-    await runVerificationFlows(page, fixture, localAPI, remoteAPI, { url: remoteUrl, password: remotePassword })
+    const reports = await runVerificationFlows(first.page, fixture, first.localAPI)
+    await closeBrowser()
+    await stopDesktop()
+    current = await launchDesktop(localEnv, first.debuggerID)
+    await checkRestartedHistory(current.page, fixture, reports, current.localAPI)
+    await runRemoteVerification(current.page, fixture, remoteAPI, { url: remoteUrl, password: remotePassword })
     console.log("Desktop verification regression passed.")
   } catch (error) {
-    const snapshot = await page.locator("body").ariaSnapshot({ timeout: 3_000 }).catch(() => "")
+    const snapshot = await current.page.locator("body").ariaSnapshot({ timeout: 3_000 }).catch(() => "")
 
-    if (snapshot) await writeFile(join(profile, "renderer.txt"), redact(snapshot, local.auth?.password))
+    if (snapshot) await writeFile(join(profile, "renderer.txt"), redact(snapshot, current.local.auth?.password))
     throw error
   }
 } catch (error) {
   console.error(redact(error instanceof Error ? error.message : String(error)))
   process.exitCode = 1
 } finally {
-  if (browser?.isConnected()) {
-    try {
-      const cdp = await browser.newBrowserCDPSession()
-      await cdp.send("Browser.close")
-    } catch {
-      // Electron can close the debugging connection before acknowledging its own exit.
-    }
-
-    await browser.close().catch(() => undefined)
-  }
+  await closeBrowser()
 
   const cleanup = await Promise.allSettled([stopDesktop(), stopRemote()])
 
@@ -146,6 +107,59 @@ try {
       process.exitCode = 1
     }
   }
+}
+
+async function launchDesktop(localEnv: Record<string, string>, previousDebugger?: string) {
+  const child = start(
+    [process.execPath, "run", "dev:desktop", "--build-server"],
+    {
+      ...localEnv,
+      OPENCODE_DESKTOP_TEST_ROOT: desktopRoot,
+      OPENCODE_DESKTOP_ISOLATED_SERVER: "1",
+      OPENCODE_DESKTOP_REUSE_SERVER: "0",
+      OPENCODE_DESKTOP_REMOTE_DEBUGGING_PORT: "0",
+      OPENCODE_DESKTOP_DISABLE_PROTOCOL_REGISTRATION: "1",
+    },
+    join(profile, previousDebugger ? "desktop-restart.log" : "desktop.log"),
+    "desktop",
+  )
+
+  desktop = child
+
+  const [local, debuggerEndpoint] = await Promise.all([
+    waitFor("desktop service", child, () => Service.discover({ file: localServiceFile })),
+    waitFor("Electron debugger", child, async () => {
+      const raw = await readFile(join(desktopRoot, "session", "DevToolsActivePort"), "utf8").catch(() => "")
+      const [port, id] = raw.trim().split(/\r?\n/)
+
+      if (Number(port) > 0 && id && id !== previousDebugger) return { url: "http://127.0.0.1:" + port, id }
+    }),
+  ])
+
+  const instance = await chromium.connectOverCDP(debuggerEndpoint.url, { noDefaults: true, timeout: readyTimeout })
+  browser = instance
+
+  const page = await waitFor("Electron renderer", child, async () =>
+    instance.contexts().flatMap((context) => context.pages()).find((candidate) => /^https?:\/\/(?:127\.0\.0\.1|localhost):\d+\//.test(candidate.url())),
+  )
+
+  page.setDefaultTimeout(25_000)
+  console.log("Connected to isolated Electron dev instance " + debuggerEndpoint.id)
+
+  return { page, local, localAPI: OpenCode.make({ baseUrl: local.url, headers: Service.headers(local) }), debuggerID: debuggerEndpoint.id }
+}
+
+async function closeBrowser() {
+  if (!browser?.isConnected()) return
+
+  try {
+    const cdp = await browser.newBrowserCDPSession()
+    await cdp.send("Browser.close")
+  } catch {
+    // Electron can close the debugging connection before acknowledging its own exit.
+  }
+
+  await browser.close().catch(() => undefined)
 }
 
 function redact(message: string, localPassword?: string) {
@@ -202,6 +216,12 @@ async function makeFixture(env: Record<string, string>) {
     join(primary, ".opencode", "verification.json"),
     JSON.stringify({ version: 1, tasks: [{ id: "git-cwd", name: manifestName, command: manifestCommand, cwd: relativeCwd }] }),
   )
+
+  await writeFile(join(primary, "verify-readme.cjs"), [
+    'const ready = require("node:fs").readFileSync("packages/example/README.md", "utf8").includes("ready for delivery")',
+    'console.log(ready ? "QA_REPORT_REPAIRED" : "QA_REPORT_MISSING_README")',
+    'process.exitCode = ready ? 0 : 1',
+  ].join("\n"))
 
   const git = (...args: string[]) => {
     const result = Bun.spawnSync({
