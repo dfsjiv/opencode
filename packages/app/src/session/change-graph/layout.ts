@@ -100,7 +100,7 @@ export function layoutGraph(input: {
       nodes.push({
         id: opID,
         kind: "operation",
-        title: op.title,
+        title: op.title === op.kind ? `${op.kind} #${opIndex + 1}` : op.title,
         caption: op.kind || input.labels.operation,
         radius: 6.5,
         status: op.status,

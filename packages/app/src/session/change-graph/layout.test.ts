@@ -54,6 +54,7 @@ test("represents both merge parents, visible refs and verified AI evidence witho
   ])
   expect(graph.edges.filter((edge) => edge.type === "activity").map((edge) => edge.to)).toEqual(["op-op1", "op-op2"])
   expect(graph.byID.get("op-op2")?.status).toBe("error")
+  expect(graph.byID.get("op-op1")?.title).toBe("Commit")
 })
 
 test("lays out unrelated non-Git tasks independently and reveals their tools around the selected task", () => {
@@ -76,6 +77,7 @@ test("lays out unrelated non-Git tasks independently and reveals their tools aro
   const before = { ...sim.points.get("task-second")! }
   const expanded = layoutGraph(input)
   expect(expanded.edges).toHaveLength(8)
+  expect(expanded.byID.get("op-op7")?.title).toBe("execute #8")
   expect(expanded.edges.every((edge) => edge.from === "task-second" && edge.type === "activity")).toBe(true)
   sim.update(expanded)
   expect(sim.points.get("task-second")).toMatchObject({ x: before.x, y: before.y })

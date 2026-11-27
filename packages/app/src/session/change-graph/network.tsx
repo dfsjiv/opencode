@@ -49,7 +49,6 @@ export function ChangeNetwork(props: {
   let followBounds = true
   let reduced = false
   let gesture: Gesture | undefined
-  let suppressClick = false
   let frame = 0
   const simulation = createForceSimulation()
   const groups = new Map<string, SVGGElement>()
@@ -312,7 +311,6 @@ export function ChangeNetwork(props: {
       node,
       moved: false,
     }
-    suppressClick = false
     const target = group ?? svg
     target.setPointerCapture(event.pointerId)
   }
@@ -338,17 +336,16 @@ export function ChangeNetwork(props: {
     }
   }
 
-  function end(pointer?: number) {
+  function end(pointer?: number, activate = false) {
     if (!gesture || (pointer !== undefined && gesture.pointer !== pointer)) return
     const current = gesture
     gesture = undefined
-    suppressClick = current.moved
     svg.classList.remove("cg-network-dragging")
 
     if (current.node && current.moved) {
       simulation.release(current.node)
       animate()
-    }
+    } else if (activate && current.node) props.onSelect(current.node)
   }
 
   function wheel(event: WheelEvent) {
@@ -435,7 +432,7 @@ export function ChangeNetwork(props: {
       class="cg-network-stage"
       onPointerDown={press}
       onPointerMove={move}
-      onPointerUp={(e) => end(e.pointerId)}
+      onPointerUp={(e) => end(e.pointerId, true)}
       onPointerCancel={(e) => end(e.pointerId)}
       onLostPointerCapture={(e) => end(e.pointerId)}
     >
@@ -493,7 +490,9 @@ export function ChangeNetwork(props: {
                 onBlur={() => setFocusID((old) => (old === id ? undefined : old))}
                 onKeyDown={(e) => nodeKey(e, id)}
                 onClick={(e) => {
-                  if (!suppressClick || e.detail === 0) props.onSelect(id)
+                  // Pointer taps are handled on release so capture, motion and SVG retargeting
+                  // cannot turn a drag into a click. Assistive activation can send a click alone.
+                  if (e.detail === 0) props.onSelect(id)
                 }}
               >
                 <title>{compactTitle(node().title, 72)}</title>

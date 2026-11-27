@@ -6,8 +6,16 @@ import { closeSync, openSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { dirname, delimiter, join, resolve } from "node:path"
 import { checkRestartedHistory, runRemoteVerification, runVerificationFlows } from "./verification-flows"
+import { runChangeGraphSmoke } from "./change-graph"
 
 const root = resolve(import.meta.dirname, "../../..")
+
+// The runner itself connects to the local API and Chromium as well as its child processes.
+const noProxy = [process.env.NO_PROXY ?? process.env.no_proxy, "127.0.0.1", "localhost", "::1"].filter(Boolean).join(",")
+
+process.env.NO_PROXY = noProxy
+
+process.env.no_proxy = noProxy
 
 const scratch = join(root, "tmp")
 
@@ -39,9 +47,8 @@ let remote: ReturnType<typeof Bun.spawn> | undefined
 
 let browser: Browser | undefined
 
-try {
+async function run() {
   const localEnv = await isolatedEnvironment(desktopRoot)
-  const remoteEnv = await isolatedEnvironment(remoteRoot)
   // Onboarding opens and selects a draft asynchronously. Preseed its completion
   // only in the fresh test profile, as the desktop startup benchmark does.
   await mkdir(join(desktopRoot, "desktop"), { recursive: true })
@@ -49,6 +56,23 @@ try {
   await writeFile(join(desktopRoot, "desktop", "opencode.global.dat"), JSON.stringify({ language: '{"locale":"en"}' }))
 
   const fixture = await makeFixture(localEnv)
+
+  if (process.argv.includes("--change-graph")) {
+    const { page, localAPI } = await launchDesktop(localEnv)
+
+    try {
+      await runChangeGraphSmoke(page, localAPI, fixture, localEnv, profile)
+    } catch (error) {
+      const snapshot = await page.locator("body").ariaSnapshot({ timeout: 3_000 }).catch(() => "")
+
+      if (snapshot) await writeFile(join(profile, "renderer.txt"), redact(snapshot))
+      throw error
+    }
+
+    return
+  }
+
+  const remoteEnv = await isolatedEnvironment(remoteRoot)
 
   const remoteProcess = start(
     [
@@ -93,6 +117,10 @@ try {
     if (snapshot) await writeFile(join(profile, "renderer.txt"), redact(snapshot, current.local.auth?.password))
     throw error
   }
+}
+
+try {
+  await run()
 } catch (error) {
   console.error(redact(error instanceof Error ? error.message : String(error)))
   process.exitCode = 1
