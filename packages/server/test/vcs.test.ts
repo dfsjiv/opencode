@@ -3,12 +3,100 @@ import { $ } from "bun"
 import { describe, expect } from "bun:test"
 import { SdkPlugins } from "@opencode/core/plugin/sdk"
 import { Effect, Layer, Schedule } from "effect"
-import { git, initRepo } from "../../core/test/fixture/git"
+import { git, initGit, initRepo } from "../../core/test/fixture/git"
 import { tmpdir } from "../../core/test/fixture/tmpdir"
 import { it } from "../../core/test/lib/effect"
 import { startServer } from "./fixture/server"
 import { serveRoutes } from "./fixture/routes"
 import { ServerFetch } from "../src/fetch"
+
+it.live(
+  "pages local Git history and reads root and first-parent merge patches in the selected checkout",
+  () =>
+    Effect.gen(function* () {
+      const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-git-history-")))
+      const directory = path.join(tmp.path, "main")
+      const linked = path.join(tmp.path, "side")
+      yield* Effect.promise(() => initGit(directory, "-b", "main"))
+      const server = yield* serveRoutes({
+        database: { path: ":memory:" },
+        config: { directory: path.join(tmp.path, "config") },
+        fs: { filewatcher: false },
+        models: { fetch: false },
+      })
+      const request = (method: string, cwd: string, params: Record<string, string> = {}) => {
+        const url = new URL(`/api/experimental/vcs/${method}`, "http://opencode.local")
+        url.search = new URLSearchParams({ "location[directory]": cwd, ...params }).toString()
+        return server.fetch(url)
+      }
+      const read = async (method: string, cwd: string, params: Record<string, string> = {}) => {
+        const response = await request(method, cwd, params)
+        expect(response.status).toBe(200)
+        return (await response.json()).data
+      }
+      yield* Effect.promise(async () => {
+        expect(await read("history", directory)).toEqual({ git: true, branch: "main", commits: [] })
+        await Bun.write(path.join(directory, "base.txt"), "base\n")
+        await git(directory, "add", "base.txt")
+        await git(directory, "commit", "-m", "initial", "-m", "full body")
+        await git(directory, "worktree", "add", "-b", "side", linked)
+        await Bun.write(path.join(linked, "side.txt"), "side change\n")
+        await git(linked, "add", "side.txt")
+        await git(linked, "commit", "-m", "side change")
+        const local = await read("history", directory)
+        const side = await read("history", linked)
+        expect(side.branch).toBe("side")
+        expect(local.branch).toBe("main")
+        expect(side.head).not.toBe(local.head)
+        expect(local.commits).toEqual(side.commits)
+        expect(side.commits[0]).toMatchObject({
+          hash: side.head,
+          parents: [local.head],
+          branches: ["side"],
+          author: "Test",
+        })
+        expect(side.commits[0].time).toBeGreaterThan(1_000_000_000_000)
+        expect(side.commits[0].shortHash).toBe((await $`git rev-parse --short HEAD`.cwd(linked).text()).trim())
+        const root = await read("commit", linked, { hash: local.head })
+        expect(root.message).toBe("initial\n\nfull body")
+        expect(root.files).toMatchObject([
+          { file: "base.txt", status: "added", patch: expect.stringContaining("+base") },
+        ])
+
+        await git(directory, "merge", "--no-ff", "side", "-m", "merge side")
+        await Bun.write(path.join(directory, "base.txt"), "working tree only\n")
+        const first = await read("history", directory, { limit: "1" })
+        expect(first.commits).toHaveLength(1)
+        expect(first.commits[0]).toMatchObject({
+          subject: "merge side",
+          parents: [local.head, side.head],
+          branches: ["main"],
+        })
+        expect(first.next).toBe(1)
+        const rest = await read("history", directory, { offset: String(first.next) })
+        expect(rest.commits.map((item: { hash: string }) => item.hash)).toEqual([side.head, local.head])
+        expect(rest.next).toBeUndefined()
+        const merge = await read("commit", linked, { hash: first.head })
+        expect(merge.files).toMatchObject([
+          { file: "side.txt", status: "added", patch: expect.stringContaining("+side change") },
+        ])
+        await git(linked, "switch", "--detach", local.head)
+        await git(linked, "commit", "--allow-empty", "-m", "detached")
+        const detached = await read("history", linked)
+        expect(detached.branch).toBeUndefined()
+        expect(detached.commits).toContainEqual(
+          expect.objectContaining({ hash: detached.head, subject: "detached", branches: [] }),
+        )
+        expect(
+          (await read("history", directory)).commits.some((item: { hash: string }) => item.hash === detached.head),
+        ).toBe(false)
+        expect((await request("commit", directory, { hash: "--all" })).status).toBe(400)
+        expect((await request("commit", directory, { hash: "0".repeat(40) })).status).toBe(400)
+      })
+    }),
+  // Exercises two real Git worktrees plus merge, detached HEAD, and paged HTTP reads on Windows.
+  30_000,
+)
 
 it.live("reports Git HEAD on demand and refreshes it after a new commit", () =>
   Effect.gen(function* () {

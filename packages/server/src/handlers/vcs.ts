@@ -20,6 +20,33 @@ export const VcsHandler = HttpApiBuilder.group(Api, "server.vcs", (handlers) =>
     const bus = yield* Bus.Service
     const locations = yield* LocationServiceMap.Service
     return handlers
+      .handle("experimental.vcs.history", ({ query }) =>
+        response(
+          Effect.gen(function* () {
+            const location = yield* Location.Service
+            const repository = location.vcs?.type === "git" ? yield* git.repo.discover(location.directory) : undefined
+            if (!repository) return { git: false, commits: [] }
+            return yield* git.history
+              .list(repository, Math.min(query.limit ?? 50, 100), query.offset ?? 0)
+              .pipe(Effect.mapError((error) => new ServiceUnavailableError({ service: "git", message: error.message })))
+          }),
+        ),
+      )
+      .handle("experimental.vcs.commit", ({ query }) =>
+        response(
+          Effect.gen(function* () {
+            const location = yield* Location.Service
+            const repository = location.vcs?.type === "git" ? yield* git.repo.discover(location.directory) : undefined
+            if (!repository)
+              return yield* new InvalidRequestError({ message: "Location has no Git repository", field: "location" })
+            const detail = yield* git.history
+              .commit(repository, query.hash)
+              .pipe(Effect.mapError((error) => new ServiceUnavailableError({ service: "git", message: error.message })))
+            if (!detail) return yield* new InvalidRequestError({ message: "Commit not found", field: "hash" })
+            return detail
+          }),
+        ),
+      )
       .handle("vcs.init", (ctx) =>
         Effect.gen(function* () {
           const location = yield* Location.Service

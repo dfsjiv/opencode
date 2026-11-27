@@ -34,6 +34,45 @@ const DiffQuery = Schema.Struct({
 
 export const VcsGroup = HttpApiGroup.make("server.vcs")
   .add(
+    HttpApiEndpoint.get("experimental.vcs.history", "/api/experimental/vcs/history", {
+      query: Schema.Struct({
+        ...LocationQuery.fields,
+        limit: Schema.NumberFromString.pipe(Schema.decodeTo(PositiveInt), Schema.optional),
+        offset: Schema.NumberFromString.pipe(Schema.decodeTo(NonNegativeInt), Schema.optional),
+      }),
+      success: Location.response(Vcs.History),
+      error: ServiceUnavailableError,
+    })
+      .annotateMerge(locationQueryOpenApi)
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "experimental.vcs.history",
+          summary: "List local Git commit history",
+          description:
+            "Experimental: may change without compatibility guarantees. Page through this worktree's HEAD and all local branch tips in topological order, up to 100 commits per page.",
+        }),
+      ),
+  )
+  .add(
+    HttpApiEndpoint.get("experimental.vcs.commit", "/api/experimental/vcs/commit", {
+      query: Schema.Struct({
+        ...LocationQuery.fields,
+        hash: Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)),
+      }),
+      success: Location.response(Vcs.CommitDetail),
+      error: [InvalidRequestError, ServiceUnavailableError],
+    })
+      .annotateMerge(locationQueryOpenApi)
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "experimental.vcs.commit",
+          summary: "Read a Git commit and its changes",
+          description:
+            "Experimental: may change without compatibility guarantees. Get the full commit message and its diff against the first parent, or the empty tree for a root commit.",
+        }),
+      ),
+  )
+  .add(
     HttpApiEndpoint.post("vcs.init", "/api/vcs/init", {
       query: InitQuery,
       success: HttpApiSchema.NoContent,

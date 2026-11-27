@@ -9,6 +9,7 @@ import { FSUtil } from "@opencode/util/fs-util"
 import { AppProcess } from "@opencode/util/process"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
 import { FileDiff } from "@opencode/schema/file-diff"
+import type { Vcs } from "@opencode/schema/vcs"
 import { KeyedMutex } from "./effect/keyed-mutex.js"
 import { VcsPatch } from "./vcs/patch.js"
 import { gitExecutable } from "./util/git-executable.js"
@@ -73,6 +74,7 @@ export class OperationError extends Schema.TaggedError<OperationError>()("Git.Op
     "write_tree",
     "list_files",
     "diff",
+    "history",
     "restore",
     "pack",
   ]),
@@ -126,6 +128,11 @@ export interface Interface {
     readonly get: (repository: Repository, name?: string) => Effect.Effect<string | undefined, CommandError>
   }
   readonly history: {
+    readonly list: (repository: Repository, limit: number, offset: number) => Effect.Effect<Vcs.History, OperationError>
+    readonly commit: (
+      repository: Repository,
+      hash: string,
+    ) => Effect.Effect<Vcs.CommitDetail | undefined, OperationError>
     readonly head: (repository: Repository) => Effect.Effect<string | undefined>
     readonly branch: (repository: Repository) => Effect.Effect<string | undefined>
     readonly defaultRemoteBranch: (repository: Repository, remote?: string) => Effect.Effect<string | undefined>
@@ -1005,7 +1012,15 @@ const layer = Layer.effect(
       input: { repository: Repository; from: TreeID; to: TreeID; context?: number; paths?: readonly RelativePath[] },
       patchBudget: number,
     ) {
-      const args = ["--no-renames", input.from, input.to, "--", ...(input.paths ?? [])]
+      const args = [
+        "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
+        input.from,
+        input.to,
+        "--",
+        ...(input.paths ?? []),
+      ]
       // Patch headers have no -z form: unquoted paths keep chunksByFile matching non-ASCII names.
       const [names, numbers, patch] = yield* Effect.all(
         [
@@ -1026,7 +1041,6 @@ const layer = Layer.effect(
                   "-c",
                   "core.quotepath=false",
                   "diff",
-                  "--no-ext-diff",
                   `--unified=${input.context ?? 3}`,
                   ...args,
                 ],
@@ -1075,6 +1089,84 @@ const layer = Layer.effect(
         patchBytes: Buffer.byteLength(patch.text),
         truncated: patch.truncated,
       }
+    })
+
+    const listHistory = Effect.fn("Git.history.list")(function* (
+      repository: Repository,
+      limit: number,
+      offset: number,
+    ) {
+      const [revision, current, refs] = yield* Effect.all(
+        [
+          head(repository),
+          branch(repository),
+          repositoryOperation("history", repository, [
+            "for-each-ref",
+            "--format=%(objectname) %(refname:lstrip=2)",
+            "refs/heads",
+          ]),
+        ],
+        { concurrency: 3 },
+      )
+      const tips = new Map<string, string[]>()
+      for (const line of refs.text.trimEnd().split("\n").filter(Boolean)) {
+        const [hash, name] = line.trimEnd().split(" ")
+        tips.set(hash, [...(tips.get(hash) ?? []), name])
+      }
+      const log = yield* repositoryOperation("history", repository, [
+        "log",
+        "--topo-order",
+        "--no-show-signature",
+        "--no-notes",
+        "-z",
+        "--format=%H%x00%h%x00%P%x00%s%x00%an%x00%ct",
+        `--skip=${offset}`,
+        `--max-count=${limit + 1}`,
+        "--branches",
+        ...(revision ? [revision] : []),
+        "--",
+      ])
+      const fields = log.text.split("\0")
+      const commits: Vcs.Commit[] = []
+      for (let i = 0; i + 5 < fields.length; i += 6) {
+        const [hash, shortHash, parents, subject, author, seconds] = fields.slice(i, i + 6)
+        commits.push({
+          hash,
+          shortHash,
+          parents: parents.split(" ").filter(Boolean),
+          subject,
+          author,
+          time: Number(seconds) * 1000,
+          branches: tips.get(hash) ?? [],
+        })
+      }
+      return {
+        git: true,
+        head: revision,
+        branch: current,
+        commits: commits.slice(0, limit),
+        next: commits.length > limit ? offset + limit : undefined,
+      }
+    })
+
+    const readCommit = Effect.fn("Git.history.commit")(function* (repository: Repository, hash: string) {
+      // Read stored parents even at a shallow boundary. A missing parent must not turn a partial clone into a root diff.
+      const object = yield* repositoryRun("history", repository, ["cat-file", "commit", "--", hash], {
+        maxOutputBytes: VcsPatch.MAX_TOTAL_PATCH_BYTES,
+      })
+      if (object.exitCode !== 0) return undefined
+      const body = object.stdout.toString("utf8")
+      const separator = body.indexOf("\n\n")
+      const headers = body.slice(0, separator)
+      const tree = headers.match(/^tree ([0-9a-f]+)$/m)?.[1]
+      if (!tree || separator < 0 || object.stdoutTruncated)
+        return yield* new OperationError({ operation: "history", message: "Could not read the complete commit" })
+      const parent = headers.match(/^parent ([0-9a-f]+)$/m)?.[1]
+      const base = parent
+        ? yield* repositoryOperation("history", repository, ["rev-parse", "--verify", `${parent}^{tree}`])
+        : yield* repositoryOperation("history", repository, ["hash-object", "-t", "tree", "--stdin"], { stdin: "" })
+      const files = yield* treeDiff({ repository, from: TreeID.make(base.text.trim()), to: TreeID.make(tree) })
+      return { message: body.slice(separator + 2).replace(/\n$/, ""), files }
     })
 
     const hasEntry = Effect.fnUntraced(function* (repository: Repository, tree: TreeID, file: RelativePath) {
@@ -1455,7 +1547,14 @@ const layer = Layer.effect(
     return Service.of({
       repo: { discover, fingerprint, clone, create },
       remote: { get: remote },
-      history: { head, branch, defaultRemoteBranch: remoteHead, rootCommits: roots },
+      history: {
+        head,
+        branch,
+        defaultRemoteBranch: remoteHead,
+        rootCommits: roots,
+        list: listHistory,
+        commit: readCommit,
+      },
       sync: { fetchRemotes: fetch, fetchBranch, checkoutRemoteBranch: checkout, resetHard: reset },
       worktree: { create: worktreeCreate, remove: worktreeRemove, list: worktreeList },
       index: { refresh, ignored },

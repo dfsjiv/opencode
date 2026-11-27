@@ -2722,6 +2722,30 @@ export interface WorktreeApi<E = never> {
   readonly refresh: WorktreeRefreshOperation<E>
 }
 
+export type ExperimentalVcsHistoryInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly limit?: number | undefined
+  readonly offset?: number | undefined
+}
+export type ExperimentalVcsHistoryOutput = { readonly location: Location.PublicRef; readonly data: Vcs.History }
+export type ExperimentalVcsHistoryOperation<E = never> = (
+  input?: ExperimentalVcsHistoryInput,
+) => Effect.Effect<ExperimentalVcsHistoryOutput, E>
+
+export type ExperimentalVcsCommitInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly hash: string
+}
+export type ExperimentalVcsCommitOutput = { readonly location: Location.PublicRef; readonly data: Vcs.CommitDetail }
+export type ExperimentalVcsCommitOperation<E = never> = (
+  input: ExperimentalVcsCommitInput,
+) => Effect.Effect<ExperimentalVcsCommitOutput, E>
+
+export interface ExperimentalVcsApi<E = never> {
+  readonly history: ExperimentalVcsHistoryOperation<E>
+  readonly commit: ExperimentalVcsCommitOperation<E>
+}
+
 export type VcsInitInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined
   readonly provider?: string | undefined
@@ -3227,6 +3251,7 @@ export interface AppApi<E = never> {
     readonly integration: ExperimentalIntegrationApi<E>
     readonly mcp: ExperimentalMcpApi<E>
     readonly file: ExperimentalFileApi<E>
+    readonly vcs: ExperimentalVcsApi<E>
     readonly migration: ExperimentalMigrationApi<E>
     readonly usage: ExperimentalUsageApi<E>
     readonly config: ExperimentalConfigApi<E>

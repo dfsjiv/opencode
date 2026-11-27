@@ -300,6 +300,10 @@ import type {
   WorktreeRemoveOutput,
   WorktreeRefreshInput,
   WorktreeRefreshOutput,
+  ExperimentalVcsHistoryInput,
+  ExperimentalVcsHistoryOutput,
+  ExperimentalVcsCommitInput,
+  ExperimentalVcsCommitOutput,
   VcsInitInput,
   VcsInitOutput,
   VcsGetInput,
@@ -1919,6 +1923,25 @@ const adaptGroupWorktree = (raw: RawClient["server.worktree"]) => ({
   refresh: EndpointWorktreeRefresh(raw),
 })
 
+const EndpointExperimentalVcsHistory = (raw: RawClient["server.vcs"]) => (input?: ExperimentalVcsHistoryInput) =>
+  preserveEffect<ExperimentalVcsHistoryOutput>()(
+    raw["experimental.vcs.history"]({
+      query: { location: input?.["location"], limit: input?.["limit"], offset: input?.["offset"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalVcsCommit = (raw: RawClient["server.vcs"]) => (input: ExperimentalVcsCommitInput) =>
+  preserveEffect<ExperimentalVcsCommitOutput>()(
+    raw["experimental.vcs.commit"]({ query: { location: input["location"], hash: input["hash"] } }).pipe(
+      Effect.mapError(mapClientError),
+    ),
+  )
+
+const adaptGroupExperimentalVcs = (raw: RawClient["server.vcs"]) => ({
+  history: EndpointExperimentalVcsHistory(raw),
+  commit: EndpointExperimentalVcsCommit(raw),
+})
+
 const EndpointVcsInit = (raw: RawClient["server.vcs"]) => (input?: VcsInitInput) =>
   preserveEffect<VcsInitOutput>()(
     raw["vcs.init"]({ query: { location: input?.["location"], provider: input?.["provider"] } }).pipe(
@@ -2115,6 +2138,7 @@ const adaptClient = (raw: RawClient) => {
       integration: adaptGroupExperimentalIntegration(raw["server.integration"]),
       mcp: adaptGroupExperimentalMcp(raw["server.mcp"]),
       file: adaptGroupExperimentalFile(raw["server.fs"]),
+      vcs: adaptGroupExperimentalVcs(raw["server.vcs"]),
       migration: adaptGroupExperimentalMigration(raw["server.migration"]),
       usage: adaptGroupExperimentalUsage(raw["server.usage"]),
       config: adaptGroupExperimentalConfig(raw["server.config"]),

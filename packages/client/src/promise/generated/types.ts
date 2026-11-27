@@ -361,6 +361,16 @@ export type MachineInvite = { name: string; join: string; expires: number }
 
 export type ReferenceGitSource = { type: "git"; repository: string; branch?: string }
 
+export type VcsCommit = {
+  hash: string
+  shortHash: string
+  parents: Array<string>
+  subject: string
+  author: string
+  time: number
+  branches: Array<string>
+}
+
 export type VcsBranch = { current?: string; default?: string }
 
 export type VcsBase = { name: string; ref: string; source: "reflog" | "default" }
@@ -512,6 +522,8 @@ export type SessionRevert = {
   snapshot?: SnapshotID
   files?: Array<FileDiffInfo>
 }
+
+export type VcsCommitDetail = { message: string; files: Array<FileDiffInfo> }
 
 export type GenerateImageOutput2 = { type: "image"; data: PromptBase64; mime: string; name?: string }
 
@@ -1054,6 +1066,8 @@ export type ArtifactInfo = {
   url: string
   time: ArtifactTime
 }
+
+export type VcsHistory = { git: boolean; head?: string; branch?: string; commits: Array<VcsCommit>; next?: number }
 
 export type VcsInfo = { provider?: string; branch: VcsBranch; revision?: string }
 
@@ -4975,6 +4989,21 @@ export type WorktreeRemoveOutput = void
 export type WorktreeRefreshInput = { readonly projectID: string }
 
 export type WorktreeRefreshOutput = void
+
+export type ExperimentalVcsHistoryInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly limit?: number | undefined
+  readonly offset?: number | undefined
+}
+
+export type ExperimentalVcsHistoryOutput = { location: LocationPublicRef; data: VcsHistory }
+
+export type ExperimentalVcsCommitInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly hash: string
+}
+
+export type ExperimentalVcsCommitOutput = { location: LocationPublicRef; data: VcsCommitDetail }
 
 export type VcsInitInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined

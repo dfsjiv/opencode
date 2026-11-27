@@ -304,6 +304,10 @@ import type {
   WorktreeRemoveOutput,
   WorktreeRefreshInput,
   WorktreeRefreshOutput,
+  ExperimentalVcsHistoryInput,
+  ExperimentalVcsHistoryOutput,
+  ExperimentalVcsCommitInput,
+  ExperimentalVcsCommitOutput,
   VcsInitInput,
   VcsInitOutput,
   VcsGetInput,
@@ -1815,6 +1819,32 @@ export function make(options: ClientOptions) {
               successStatus: 204,
               declaredStatuses: [400, 401, 403, 404],
               empty: true,
+            },
+            requestOptions,
+          ),
+      },
+      vcs: {
+        history: (input?: ExperimentalVcsHistoryInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalVcsHistoryOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/vcs/history`,
+              query: { location: input?.["location"], limit: input?.["limit"], offset: input?.["offset"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        commit: (input: ExperimentalVcsCommitInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalVcsCommitOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/vcs/commit`,
+              query: { location: input["location"], hash: input["hash"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 503],
+              empty: false,
             },
             requestOptions,
           ),
