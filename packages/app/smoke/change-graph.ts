@@ -5,6 +5,20 @@ import { join } from "node:path"
 
 const check = expect.configure({ timeout: 25_000 })
 
+async function captureGraph(page: Page, file: string) {
+  await page.bringToFront()
+  const session = await page.context().newCDPSession(page)
+
+  try {
+    // Capture the rendered surface directly; Electron may throttle animation-frame callbacks
+    // used by Playwright's screenshot preparation when the developer window loses focus.
+    const { data } = await session.send("Page.captureScreenshot", { format: "png", fromSurface: true })
+    await writeFile(file, Buffer.from(data, "base64"))
+  } finally {
+    await session.detach()
+  }
+}
+
 // Use the rendered circle for pointer input. Its label can extend the SVG group's bounding box.
 async function centerOfNode(node: Locator) {
   const circle = node.locator("circle.cg-network-disc")
@@ -260,7 +274,7 @@ export async function runChangeGraphSmoke(
   await click(node(operation))
   await check(detail).toContainText('git commit -m "Try idea A"')
   await check(detail).toContainText(output.split(/\r?\n/)[0]!)
-  await page.screenshot({ path: join(artifacts, "change-graph.png"), timeout: 15_000 })
+  await captureGraph(page, join(artifacts, "change-graph.png"))
   await click(node("Working tree"))
   await check(detail).toContainText("pending.txt")
   await page.reload({ waitUntil: "domcontentloaded" })
@@ -345,7 +359,7 @@ export async function runChangeGraphSmoke(
   await check(canvas.locator("g.cg-network-node")).toHaveCount(15)
   await check(canvas.locator("line.cg-network-activity")).toHaveCount(12)
   await check(node("Working tree")).toHaveCount(0)
-  await page.screenshot({ path: join(artifacts, "activity-network.png"), timeout: 15_000 })
+  await captureGraph(page, join(artifacts, "activity-network.png"))
   await click(node("execute #8"))
   await check(detail.getByRole("heading", { level: 2 })).toHaveText("execute #8")
   await check(detail).toContainText("Navigation check 8 complete")

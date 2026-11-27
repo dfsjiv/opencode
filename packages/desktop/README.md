@@ -15,9 +15,12 @@ From the repository root, run this after installing dependencies:
 
 ```bash
 bun run test:desktop-verification
+bun run test:desktop-change-graph
 ```
 
-The smoke test launches the real Electron developer build, creates two Git worktrees, and checks that a
+`test:desktop-change-graph` runs the Change Graph smoke flow (`packages/app/smoke/change-graph.ts`), creating branches, a merge commit, a linked AI session commit, and a detached worktree to verify commit/merge graph rendering, patch inspection, task-to-commit links, reload persistence, and worktree isolation.
+
+The verification smoke test launches the real Electron developer build, creates two Git worktrees, and checks that a
 linked worktree can reuse a saved template while keeping its delivery checklist separate. It checks
 repository task import and command execution from the confirmed subdirectory. It fails a delivery
 check, fixes its input, and reruns the same batch. After restarting Electron with the same profile,
