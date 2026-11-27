@@ -85,7 +85,7 @@ export function createForceSimulation() {
     links = graph.edges.map((edge) => {
       const a = points.get(edge.from)!
       const b = points.get(edge.to)!
-      const gap = { activity: 38, git: 59, evidence: 76 }[edge.type]
+      const gap = { activity: 38, git: 59, evidence: 76, sequence: 86 }[edge.type]
 
       return { a, b, length: gap + a.radius + b.radius + 3 * Math.sqrt(Math.max(a.degree, b.degree)) }
     })

@@ -809,3 +809,36 @@
     padding: 14px 12px;
   }
 }
+
+/* ── View Mode Switcher ── */
+.cg-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--cg-border);
+  background: var(--cg-surface);
+}
+
+.cg-view-btn {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cg-muted);
+  font-size: 12px;
+  padding: 3px 9px;
+  min-height: 24px;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.cg-view-btn:hover {
+  color: var(--v2-text-text-base);
+}
+
+.cg-view-btn[aria-pressed="true"] {
+  background: var(--cg-bg);
+  color: var(--v2-text-text-base);
+  box-shadow: var(--v2-elevation-elements);
+}

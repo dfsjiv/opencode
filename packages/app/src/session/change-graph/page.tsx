@@ -14,6 +14,7 @@ import {
 } from "./activity"
 import { layoutGraph, type GraphCommit } from "./layout"
 import { ChangeNetwork, type NetworkControls } from "./network"
+import { ChangeTimeline } from "./timeline"
 import { compactTitle } from "./labels"
 import { usePlatform } from "@/runtime/platform/platform"
 import "./page.css"
@@ -316,6 +317,7 @@ function DirectoryGraph(props: Props) {
   const [expanded, setExpanded] = createSignal<string>()
   const [query, setQuery] = createSignal("")
   const [copiedHash, setCopiedHash] = createSignal<string>()
+  const [viewMode, setViewMode] = createSignal<"network" | "timeline">("network")
   const [revision, setRevision] = createSignal(0)
   const [zoom, setZoom] = createSignal(1)
 
@@ -494,6 +496,24 @@ function DirectoryGraph(props: Props) {
               </Show>
             </div>
             <div class="cg-controls">
+              <div class="cg-view-toggle" role="group" aria-label={language.t("session.changeGraph.viewMode")}>
+                <button
+                  type="button"
+                  class="cg-view-btn"
+                  aria-pressed={viewMode() === "network"}
+                  onClick={() => setViewMode("network")}
+                >
+                  {language.t("session.changeGraph.viewNetwork")}
+                </button>
+                <button
+                  type="button"
+                  class="cg-view-btn"
+                  aria-pressed={viewMode() === "timeline"}
+                  onClick={() => setViewMode("timeline")}
+                >
+                  {language.t("session.changeGraph.viewTimeline")}
+                </button>
+              </div>
               <div class="cg-search">
                 <input
                   type="search"
@@ -531,35 +551,37 @@ function DirectoryGraph(props: Props) {
                   </For>
                 </select>
               </label>
-              <div class="cg-zoom">
-                <button
-                  type="button"
-                  class="cg-action"
-                  disabled={zoom() <= 0.1}
-                  aria-label={language.t("session.changeGraph.zoomOut")}
-                  onClick={() => network?.zoomBy(0.8)}
-                >
-                  −
-                </button>
-                <button
-                  type="button"
-                  class="cg-zoom-readout"
-                  title={language.t("session.changeGraph.fit")}
-                  aria-label={language.t("session.changeGraph.fit")}
-                  onClick={() => network?.fit()}
-                >
-                  {Math.round(zoom() * 100)}%
-                </button>
-                <button
-                  type="button"
-                  class="cg-action"
-                  disabled={zoom() >= 4}
-                  aria-label={language.t("session.changeGraph.zoomIn")}
-                  onClick={() => network?.zoomBy(1.25)}
-                >
-                  +
-                </button>
-              </div>
+              <Show when={viewMode() === "network"}>
+                <div class="cg-zoom">
+                  <button
+                    type="button"
+                    class="cg-action"
+                    disabled={zoom() <= 0.1}
+                    aria-label={language.t("session.changeGraph.zoomOut")}
+                    onClick={() => network?.zoomBy(0.8)}
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    class="cg-zoom-readout"
+                    title={language.t("session.changeGraph.fit")}
+                    aria-label={language.t("session.changeGraph.fit")}
+                    onClick={() => network?.fit()}
+                  >
+                    {Math.round(zoom() * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    class="cg-action"
+                    disabled={zoom() >= 4}
+                    aria-label={language.t("session.changeGraph.zoomIn")}
+                    onClick={() => network?.zoomBy(1.25)}
+                  >
+                    +
+                  </button>
+                </div>
+              </Show>
             </div>
           </div>
           <div class="cg-notices">
@@ -590,14 +612,34 @@ function DirectoryGraph(props: Props) {
               <p>{language.t("session.changeGraph.limited")}</p>
             </Show>
           </div>
-          <ChangeNetwork
-            graph={graph()}
-            selected={selected()?.id}
-            matches={matchingIDs()}
-            onSelect={(id) => select(id)}
-            bind={(controls) => (network = controls)}
-            onZoom={setZoom}
-          />
+          <Show
+            when={viewMode() === "network"}
+            fallback={
+              <ChangeTimeline
+                graph={graph()}
+                git={!!git()?.git}
+                branch={git()?.branch}
+                head={git()?.head}
+                commits={commits()}
+                tasks={tasks()}
+                selected={selected()?.id}
+                expanded={expanded()}
+                matches={matchingIDs()}
+                onSelect={(id) => select(id)}
+              />
+            }
+          >
+            <ChangeNetwork
+              graph={graph()}
+              selected={selected()?.id}
+              matches={matchingIDs()}
+              opsLabel={language.t("session.changeGraph.opsShort")}
+              filesLabel={language.t("session.changeGraph.filesShort")}
+              onSelect={(id) => select(id)}
+              bind={(controls) => (network = controls)}
+              onZoom={setZoom}
+            />
+          </Show>
           <div class="cg-pagination">
             <Show when={activityPages().length > 0}>
               <button type="button" class="cg-action" onClick={() => showActivityPage(activityPages().slice(0, -1))}>
@@ -733,7 +775,7 @@ function DirectoryGraph(props: Props) {
                           {(_id) => (
                             <details class="cg-request">
                               <summary>{language.t("session.changeGraph.fullRequest")}</summary>
-                              <p class="cg-prose">{task().title}</p>
+                              <p class="cg-prose">{task().title.trim()}</p>
                             </details>
                           )}
                         </Show>
@@ -767,11 +809,13 @@ function DirectoryGraph(props: Props) {
                             </div>
                           </Show>
                         </section>
-                        <Show when={task().response}>
-                          <section class="cg-section">
-                            <h3>{language.t("session.changeGraph.response")}</h3>
-                            <p class="cg-prose">{task().response}</p>
-                          </section>
+                        <Show when={task().response?.trim()}>
+                          {(reply) => (
+                            <section class="cg-section">
+                              <h3>{language.t("session.changeGraph.response")}</h3>
+                              <p class="cg-prose">{reply()}</p>
+                            </section>
+                          )}
                         </Show>
                         <FileNames files={task().files} />
                         <Show when={task().files.length && !task().operations.some((op) => op.patch)}>

@@ -70,15 +70,23 @@ test("lays out unrelated non-Git tasks independently and reveals their tools aro
   const input = { commits: [], tasks, git: false, labels }
   const collapsed = layoutGraph({ ...input, tasks: [task("first"), task("second"), task("third")] })
   expect(collapsed.byID.has("worktree")).toBe(false)
-  expect(collapsed.edges).toEqual([])
+  expect(collapsed.edges.filter((edge) => edge.type === "activity")).toEqual([])
+  expect(collapsed.edges.filter((edge) => edge.type === "sequence")).toEqual([
+    { from: "task-first", to: "task-second", type: "sequence" },
+    { from: "task-second", to: "task-third", type: "sequence" },
+  ])
+  expect(collapsed.byID.get("task-first")?.order).toBe(3)
+  expect(collapsed.byID.get("task-third")?.order).toBe(1)
   const sim = createForceSimulation()
   sim.update(collapsed)
   sim.settle()
   const before = { ...sim.points.get("task-second")! }
   const expanded = layoutGraph(input)
-  expect(expanded.edges).toHaveLength(8)
+  expect(expanded.edges.filter((edge) => edge.type === "activity")).toHaveLength(8)
   expect(expanded.byID.get("op-op7")?.title).toBe("execute #8")
-  expect(expanded.edges.every((edge) => edge.from === "task-second" && edge.type === "activity")).toBe(true)
+  expect(expanded.edges.filter((edge) => edge.type === "activity").every((edge) => edge.from === "task-second")).toBe(
+    true,
+  )
   sim.update(expanded)
   expect(sim.points.get("task-second")).toMatchObject({ x: before.x, y: before.y })
   const satellites = ops.map((op) => sim.points.get("op-" + op.id)!)
@@ -115,13 +123,14 @@ test("previews a bounded number of real operations in a long non-Git session and
 
   const input = { commits: [], tasks, git: false, labels }
   const preview = layoutGraph(input)
-  expect(preview.edges).toHaveLength(12)
+  expect(preview.edges.filter((edge) => edge.type === "activity")).toHaveLength(12)
+  expect(preview.edges.filter((edge) => edge.type === "sequence")).toHaveLength(8)
   expect(preview.byID.has("op-0-2")).toBe(false)
   expect(preview.byID.has("op-6-0")).toBe(false)
   const expanded = layoutGraph({ ...input, expanded: "8" })
-  expect(expanded.edges).toHaveLength(20)
+  expect(expanded.edges.filter((edge) => edge.type === "activity")).toHaveLength(20)
   expect(expanded.byID.has("op-8-7")).toBe(true)
-  expect(layoutGraph({ ...input, git: true }).edges).toHaveLength(0)
+  expect(layoutGraph({ ...input, git: true }).edges.filter((edge) => edge.type === "activity")).toHaveLength(0)
 })
 
 test("drag pins a node in world space while its neighbour follows; release cools and fits every circle", () => {

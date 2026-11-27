@@ -14,7 +14,7 @@ type Point = { x: number; y: number }
 
 type Camera = Point & { scale: number }
 
-type Label = { node: GraphNode; width: number; priority: number }
+type Label = { node: GraphNode; width: number; height: number; priority: number }
 
 type Gesture = {
   pointer: number
@@ -34,10 +34,60 @@ function labelFor(node: GraphNode) {
   return compactTitle(node.title, node.kind === "operation" ? 22 : 28)
 }
 
+function shortClock(value: number) {
+  const date = new Date(value)
+  const hh = String(date.getHours()).padStart(2, "0")
+  const mm = String(date.getMinutes()).padStart(2, "0")
+
+  return `${hh}:${mm}`
+}
+
+function sublabelFor(node: GraphNode, opsLabel: string, filesLabel: string) {
+  if (node.kind === "task") {
+    const parts: string[] = []
+
+    if (node.order !== undefined) parts.push(`#${node.order}`)
+
+    if (node.time !== undefined) parts.push(shortClock(node.time))
+
+    if ((node.opCount ?? 0) > 0) parts.push(`${node.opCount} ${opsLabel}`)
+
+    if ((node.fileCount ?? 0) > 0) parts.push(`${node.fileCount} ${filesLabel}`)
+
+    return parts.join(" · ")
+  }
+
+  if (node.kind === "commit") {
+    const parts: string[] = []
+
+    if (node.shortHash) parts.push(node.shortHash)
+
+    if (node.time !== undefined) parts.push(shortClock(node.time))
+
+    return parts.join(" · ")
+  }
+
+  if (node.kind === "operation") {
+    const parts = [node.caption]
+
+    if ((node.fileCount ?? 0) > 0) parts.push(`${node.fileCount} ${filesLabel}`)
+
+    return parts.join(" · ")
+  }
+
+  return ""
+}
+
+function estimateTextWidth(text: string, cjk: number, latin: number) {
+  return Array.from(text).reduce((sum, char) => sum + (char.codePointAt(0)! > 255 ? cjk : latin), 4)
+}
+
 export function ChangeNetwork(props: {
   graph: GraphModel
   selected?: string
   matches?: ReadonlySet<string>
+  opsLabel: string
+  filesLabel: string
   onSelect: (id: string) => void
   onZoom: (scale: number) => void
   bind: (controls: NetworkControls) => void
@@ -110,9 +160,10 @@ export function ChangeNetwork(props: {
 
       if (priority < 2 && graph.nodes.length > 14) continue
       const text = labelFor(node)
+      const sub = sublabelFor(node, props.opsLabel, props.filesLabel)
       // The estimate deliberately leaves breathing room around mixed CJK and Latin labels.
-      const width = Array.from(text).reduce((sum, char) => sum + (char.codePointAt(0)! > 255 ? 12 : 7), 4)
-      result.push({ node, width, priority })
+      const width = Math.max(estimateTextWidth(text, 12, 7), sub ? estimateTextWidth(sub, 10, 6) : 0)
+      result.push({ node, width, height: sub ? 29 : 16, priority })
     }
 
     return result.sort((a, b) => b.priority - a.priority)
@@ -124,7 +175,7 @@ export function ChangeNetwork(props: {
     const visible = new Set<string>()
     const limit = Math.max(3, Math.min(24, Math.round((size.width * size.height) / 23000)))
 
-    for (const { node, priority, width } of labels()) {
+    for (const { node, priority, width, height } of labels()) {
       if (placed.length >= limit) break
       const point = simulation.points.get(node.id)
       const text = texts.get(node.id)
@@ -138,14 +189,14 @@ export function ChangeNetwork(props: {
 
       const positions = [
         { x: cx - width / 2, y: cy + gap },
-        { x: cx - width / 2, y: cy - gap - 16 },
-        { x: cx + gap, y: cy - 8 },
-        { x: cx - width - gap, y: cy - 8 },
+        { x: cx - width / 2, y: cy - gap - height },
+        { x: cx + gap, y: cy - height / 2 },
+        { x: cx - width - gap, y: cy - height / 2 },
       ]
 
       for (const p of positions) {
         const right = p.x + width
-        const bottom = p.y + 16
+        const bottom = p.y + height
 
         if (p.x < 3 || right > size.width - 3 || p.y < 1 || bottom > size.height - 1) continue
 
@@ -172,8 +223,12 @@ export function ChangeNetwork(props: {
           continue
         visible.add(node.id)
         placed.push({ ...p, right, bottom })
-        text.setAttribute("x", String(p.x + width / 2))
+        const tx = String(p.x + width / 2)
+        text.setAttribute("x", tx)
         text.setAttribute("y", String(p.y + 12))
+
+        for (const span of text.querySelectorAll("tspan")) span.setAttribute("x", tx)
+
         break
       }
     }
@@ -509,6 +564,7 @@ export function ChangeNetwork(props: {
         <For each={labels().map((item) => item.node.id)}>
           {(id) => {
             const node = () => props.graph.byID.get(id)
+            const sub = () => (node() ? sublabelFor(node()!, props.opsLabel, props.filesLabel) : "")
             onCleanup(() => texts.delete(id))
 
             return (
@@ -517,7 +573,12 @@ export function ChangeNetwork(props: {
                 text-anchor="middle"
                 classList={{ "cg-network-active-label": id === active() }}
               >
-                {node() ? labelFor(node()!) : ""}
+                <tspan dy="0">{node() ? labelFor(node()!) : ""}</tspan>
+                {sub() ? (
+                  <tspan class="cg-network-sublabel" dy="13">
+                    {sub()}
+                  </tspan>
+                ) : null}
               </text>
             )
           }}

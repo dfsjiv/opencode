@@ -9,6 +9,9 @@ export type GraphNode = {
   title: string
   caption: string
   radius: number
+  time?: number
+  order?: number
+  author?: string
   shortHash?: string
   branches?: readonly string[]
   isMerge?: boolean
@@ -18,7 +21,7 @@ export type GraphNode = {
   status?: string
 }
 
-export type GraphEdge = { from: string; to: string; type: "git" | "activity" | "evidence" }
+export type GraphEdge = { from: string; to: string; type: "git" | "activity" | "evidence" | "sequence" }
 
 export type GraphModel = {
   nodes: GraphNode[]
@@ -60,6 +63,8 @@ export function layoutGraph(input: {
       title: commit.subject || commit.shortHash,
       caption: [commit.shortHash, ...commit.branches].join(" · "),
       radius: isMerge ? 13 : commit.branches.length ? 11 : 8,
+      time: commit.time,
+      author: commit.author,
       shortHash: commit.shortHash,
       branches: commit.branches,
       isMerge,
@@ -84,10 +89,17 @@ export function layoutGraph(input: {
       title: task.title,
       caption: input.labels.task,
       radius: 10 + Math.min(7, Math.sqrt(task.operations.length) * 1.6),
+      time: task.time,
+      order: input.tasks.length - index,
       opCount: task.operations.length,
       fileCount: task.files.length,
       expanded: task.operations.length > 0 && visibleOperations >= task.operations.length,
     })
+
+    if (index > 0) {
+      edges.push({ from: "task-" + input.tasks[index - 1]!.id, to: id, type: "sequence" })
+    }
+
     const linked = new Set<string>()
 
     for (const [opIndex, op] of task.operations.entries()) {
