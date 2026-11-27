@@ -477,7 +477,7 @@ function VerificationDialog(props: {
   }
 
   return (
-    <Dialog fit>
+    <Dialog size="x-large">
       <DialogHeader>
         <DialogTitleGroup title={language.t("session.verification.title")} />
       </DialogHeader>

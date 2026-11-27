@@ -213,7 +213,7 @@ export function DialogCustomProvider(props: {
   }
 
   return (
-    <Dialog fit preventBackdropDismiss={busy()}>
+    <Dialog size="x-large" preventBackdropDismiss={busy()}>
       <DialogHeader hideClose={busy()}>
         <DialogTitleGroup
           title={language.t(profile ? "settings.providers.custom.edit" : "settings.providers.custom.add")}
