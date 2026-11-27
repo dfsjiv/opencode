@@ -64,6 +64,8 @@ export const dict = {
   "session.changeGraph.viewTimeline": "Timeline",
   "session.changeGraph.opsShort": "ops",
   "session.changeGraph.filesShort": "files",
+  "session.changeGraph.dockSide": "Dock to side",
+  "session.changeGraph.expandFull": "Full screen",
   "experiment.voiceCalls": "Voice calls",
   "voice.call": "Call",
   "voice.mute": "Mute",

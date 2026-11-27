@@ -87,8 +87,9 @@ function SessionScreenContent(props: {
   const attachment = usePluginAttachment()
   const settings = useSettings()
   const server = useServer()
-  const [search, setSearch] = useSearchParams<{ view?: string }>()
+  const [search, setSearch] = useSearchParams<{ view?: string; layout?: string }>()
   const sessionDirectory = createMemo(() => session.data.info()?.location.directory)
+  const sessionUpdated = createMemo(() => session.data.info()?.time.updated)
 
   const graphTarget = createMemo(() => {
     if (search.view !== "change-graph") return
@@ -98,8 +99,16 @@ function SessionScreenContent(props: {
     return directory && sessionID ? { directory, sessionID } : undefined
   })
 
-  const closeGraph = () => setSearch({ view: undefined }, { replace: true, scroll: false })
   const isDesktop = session.isDesktop
+  const graphDocked = createMemo(() => !!graphTarget() && isDesktop() && search.layout !== "full")
+  const graphOverlay = createMemo(() => !!graphTarget() && !graphDocked())
+  const [graphWidth, setGraphWidth] = createSignal(560)
+
+  const closeGraph = () => setSearch({ view: undefined, layout: undefined }, { replace: true, scroll: false })
+
+  const toggleGraphLayout = () =>
+    setSearch({ layout: search.layout === "full" ? undefined : "full" }, { replace: true, scroll: false })
+
   const bottomMobileTabs = () => settings.general.mobileTitlebarPosition() === "bottom"
   const sidebar = createPanelSidebar()
 
@@ -145,7 +154,7 @@ function SessionScreenContent(props: {
 
   const mobileView = attachment.mobile.current
 
-  const conversationVisible = createMemo(() => !graphTarget() && (isDesktop() || mobileView() === "session"))
+  const conversationVisible = createMemo(() => !graphOverlay() && (isDesktop() || mobileView() === "session"))
 
   const timeline = createSessionTimelineInteraction(session, conversationVisible)
 
@@ -486,7 +495,11 @@ function SessionScreenContent(props: {
               model={model}
               suggestionBoundary={timeline.visible}
               onReview={() => attachment.openTab("review:changes", props.view())}
-              onChangeGraph={() => setSearch({ view: "change-graph" }, { scroll: false })}
+              onChangeGraph={() =>
+                graphTarget()
+                  ? closeGraph()
+                  : setSearch({ view: "change-graph", layout: undefined }, { scroll: false })
+              }
             />
           )}
         </Show>
@@ -497,11 +510,12 @@ function SessionScreenContent(props: {
 
   return (
     <>
-      <div
-        inert={!!graphTarget()}
-        classList={{ invisible: !!graphTarget() }}
-        class="flex-1 min-h-0 flex flex-col gap-2 px-[var(--shell-inline-inset,8px)] pb-[var(--shell-bottom-inset,8px)] pt-[var(--shell-top-inset,8px)]"
-      >
+      <div class="flex-1 min-h-0 min-w-0 flex flex-row">
+        <div
+          inert={graphOverlay()}
+          classList={{ invisible: graphOverlay() }}
+          class="flex-1 min-h-0 min-w-0 flex flex-col gap-2 px-[var(--shell-inline-inset,8px)] pb-[var(--shell-bottom-inset,8px)] pt-[var(--shell-top-inset,8px)]"
+        >
         <div ref={screen.panel.ref} data-pane-row class="relative flex-1 min-h-0 flex flex-col md:flex-row gap-2">
           <div
             ref={chat}
@@ -639,12 +653,49 @@ function SessionScreenContent(props: {
             </section>
           </div>
         </Show>
+        </div>
+        <Show when={graphDocked() ? graphTarget() : undefined} keyed>
+          {(target) => (
+            <aside
+              data-slot="session-change-graph-side"
+              class="relative shrink-0 min-h-0 flex flex-col pe-[var(--shell-inline-inset,8px)] pb-[var(--shell-bottom-inset,8px)] pt-[var(--shell-top-inset,8px)]"
+              style={{ width: `${graphWidth()}px` }}
+            >
+              <ResizeHandle
+                class="-start-1"
+                direction="horizontal"
+                edge="start"
+                size={graphWidth()}
+                min={CHANGE_GRAPH_WIDTH_MIN}
+                max={typeof window === "undefined" ? 960 : Math.max(CHANGE_GRAPH_WIDTH_MIN, Math.round(window.innerWidth * 0.72))}
+                onResize={setGraphWidth}
+                onDraggingChange={setPanelResizing}
+              />
+              <div class="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden rounded-[10px] border border-v2-border-border-base bg-background-base shadow-[var(--v2-elevation-raised)]">
+                <Suspense fallback={<div role="status" class="p-4">{language.t("common.loading")}</div>}>
+                  <ChangeGraph
+                    {...target}
+                    docked
+                    sessionUpdated={sessionUpdated()}
+                    onToggleDock={toggleGraphLayout}
+                    onBack={closeGraph}
+                  />
+                </Suspense>
+              </div>
+            </aside>
+          )}
+        </Show>
       </div>
-      <Show when={graphTarget()} keyed>
+      <Show when={graphOverlay() ? graphTarget() : undefined} keyed>
         {(target) => (
           <section class="absolute inset-0 z-10 flex min-h-0 min-w-0 flex-col bg-background-base">
             <Suspense fallback={<div role="status" class="p-4">{language.t("common.loading")}</div>}>
-              <ChangeGraph {...target} onBack={closeGraph} />
+              <ChangeGraph
+                {...target}
+                sessionUpdated={sessionUpdated()}
+                onToggleDock={isDesktop() ? toggleGraphLayout : undefined}
+                onBack={closeGraph}
+              />
             </Suspense>
           </section>
         )}
@@ -655,3 +706,5 @@ function SessionScreenContent(props: {
 }
 
 const BOTTOM_PANE_HEIGHT_MIN = 120
+
+const CHANGE_GRAPH_WIDTH_MIN = 380

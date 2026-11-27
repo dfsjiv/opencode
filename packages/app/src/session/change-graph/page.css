@@ -842,3 +842,19 @@
   color: var(--v2-text-text-base);
   box-shadow: var(--v2-elevation-elements);
 }
+
+.cg-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.cg-page-docked .cg-header {
+  padding: 10px 14px;
+  gap: 10px;
+}
+
+.cg-page-docked .cg-mapbar {
+  padding: 6px 12px;
+}

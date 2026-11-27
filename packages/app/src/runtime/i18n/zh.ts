@@ -66,6 +66,8 @@ export const dict = {
   "session.changeGraph.viewTimeline": "时间线",
   "session.changeGraph.opsShort": "项操作",
   "session.changeGraph.filesShort": "个文件",
+  "session.changeGraph.dockSide": "靠边分屏",
+  "session.changeGraph.expandFull": "全屏展开",
   "desktop.menu.app": "OpenCode",
   "desktop.menu.file": "文件",
   "desktop.menu.edit": "编辑",

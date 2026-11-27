@@ -19,7 +19,14 @@ import { compactTitle } from "./labels"
 import { usePlatform } from "@/runtime/platform/platform"
 import "./page.css"
 
-type Props = { directory: string; sessionID: string; onBack: () => void }
+type Props = {
+  directory: string
+  sessionID: string
+  docked?: boolean
+  sessionUpdated?: number
+  onToggleDock?: () => void
+  onBack: () => void
+}
 
 type View<T> = { status: "ready"; value: T } | { status: "loading" } | { status: "error" }
 
@@ -309,6 +316,17 @@ function DirectoryGraph(props: Props) {
       loadGraphActivity(server.api, location.directory, sessionID, signal, cursor),
   })
 
+  createEffect(
+    on(
+      () => props.sessionUpdated,
+      () => {
+        if (activitySession() !== props.sessionID || activityPages().length > 0) return
+        activity.invalidate()
+      },
+      { defer: true },
+    ),
+  )
+
   const git = () => valueOf(history.view())
   const ai = () => valueOf(activity.view())
   const commits = () => git()?.commits ?? []
@@ -453,7 +471,7 @@ function DirectoryGraph(props: Props) {
   const kindLabel = (kind: "commit" | "worktree" | "task" | "operation") => language.t(`session.changeGraph.${kind}`)
 
   return (
-    <main class="cg-page">
+    <main class="cg-page" classList={{ "cg-page-docked": !!props.docked }}>
       <header class="cg-header">
         <button type="button" class="cg-action cg-back" onClick={() => props.onBack()}>
           <span aria-hidden="true">←</span>
@@ -470,9 +488,20 @@ function DirectoryGraph(props: Props) {
             {props.directory}
           </p>
         </div>
-        <button type="button" class="cg-action" onClick={refresh}>
-          {language.t("session.changeGraph.refresh")}
-        </button>
+        <div class="cg-header-actions">
+          <Show when={props.onToggleDock}>
+            {(toggle) => (
+              <button type="button" class="cg-action" onClick={() => toggle()()}>
+                {props.docked
+                  ? language.t("session.changeGraph.expandFull")
+                  : language.t("session.changeGraph.dockSide")}
+              </button>
+            )}
+          </Show>
+          <button type="button" class="cg-action" onClick={refresh}>
+            {language.t("session.changeGraph.refresh")}
+          </button>
+        </div>
       </header>
       <div class="cg-content">
         <section class="cg-map" aria-label={language.t("session.changeGraph.graph")}>
