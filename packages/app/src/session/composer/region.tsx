@@ -437,6 +437,7 @@ export function ActiveSessionComposerRegion(props: {
   model: SessionComposerController
   suggestionBoundary: () => HTMLElement | undefined
   onReview: () => void
+  onChangeGraph: () => void
 }) {
   const location = useWorkspaceLocation()
   const data = useData()
@@ -589,12 +590,15 @@ export function ActiveSessionComposerRegion(props: {
   }
 
   const freeLimit = useFreeLimit(() => props.model.composer.model.paid)
+
   const verificationLocation = createMemo(
     () => {
       const info = props.session.data.info()
+
       if (!props.session.isDesktop() || !info) return
       const project = props.view().project
       const directory = info.location.directory
+
       return {
         sessionID: info.id,
         directory,
@@ -647,6 +651,11 @@ export function ActiveSessionComposerRegion(props: {
               <SessionTodoPill todos={todos()} />
             </Show>
             <SessionPluginPills session={props.view()} screen={props.screen} alignment={alignment} />
+            <Show when={props.session.data.info()?.location.directory}>
+              <button type="button" data-composer-pill class="min-w-0" onClick={props.onChangeGraph}>
+                <span class="truncate">{language.t("session.changeGraph.title")}</span>
+              </button>
+            </Show>
             <Show when={verificationLocation()} keyed>
               {(target) => (
                 <SessionVerification

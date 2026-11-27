@@ -1,0 +1,144 @@
+.cg-network-stage {
+  --network-ground: var(--v2-background-bg-deep, var(--cg-bg));
+  display: block;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+  background-color: var(--network-ground);
+  background-image: radial-gradient(
+    ellipse at 48% 44%,
+    color-mix(in srgb, var(--cg-git) 4%, transparent),
+    transparent 70%
+  );
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.cg-network-stage.cg-network-dragging,
+.cg-network-dragging .cg-network-node {
+  cursor: grabbing;
+}
+
+.cg-network-links,
+.cg-network-labels {
+  pointer-events: none;
+}
+
+.cg-network-edge {
+  stroke: var(--cg-muted);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  opacity: 0.47;
+  vector-effect: non-scaling-stroke;
+}
+
+.cg-network-activity {
+  stroke: color-mix(in srgb, var(--cg-ai) 50%, var(--cg-muted));
+}
+
+.cg-network-evidence {
+  stroke: var(--cg-ai);
+  stroke-dasharray: 3 4;
+  opacity: 0.7;
+}
+
+.cg-network-active-edge {
+  stroke-width: 1.8;
+  opacity: 0.95;
+}
+
+.cg-network-node {
+  --network-color: var(--cg-git);
+  outline: none;
+  cursor: grab;
+}
+
+.cg-network-task {
+  --network-color: var(--cg-ai);
+}
+
+.cg-network-operation {
+  --network-color: var(--cg-op);
+}
+
+.cg-network-worktree {
+  --network-color: var(--v2-orange-500, var(--v2-orange-600));
+}
+
+.cg-network-failed {
+  --network-color: var(--cg-danger);
+}
+
+.cg-network-failed .cg-network-disc {
+  stroke: var(--v2-text-text-base);
+  stroke-dasharray: 2 3;
+}
+
+.cg-network-filtered {
+  opacity: 0.18;
+}
+
+.cg-network-hit {
+  fill: transparent;
+}
+
+.cg-network-disc {
+  fill: var(--network-color);
+  stroke: color-mix(in srgb, var(--network-color) 55%, var(--network-ground));
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+}
+
+.cg-network-ring {
+  fill: none;
+  stroke: var(--network-color);
+  stroke-width: 1.5;
+  opacity: 0;
+  vector-effect: non-scaling-stroke;
+}
+
+.cg-network-node:hover .cg-network-ring,
+.cg-network-related .cg-network-ring {
+  opacity: 0.42;
+}
+
+.cg-network-node[aria-pressed="true"] .cg-network-ring,
+.cg-network-node:focus-visible .cg-network-ring {
+  opacity: 1;
+}
+
+.cg-network-node:focus-visible .cg-network-ring {
+  stroke: var(--v2-text-text-base);
+  stroke-dasharray: 3 2;
+}
+
+.cg-network-core {
+  fill: var(--network-ground);
+  opacity: 0;
+}
+
+.cg-network-worktree .cg-network-core,
+.cg-network-node[aria-pressed="true"] .cg-network-core {
+  opacity: 0.9;
+}
+
+.cg-network-labels text {
+  visibility: hidden;
+  fill: var(--cg-muted);
+  stroke: var(--network-ground);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-family: var(--font-family-sans);
+  font-size: 11px;
+  font-weight: var(--font-weight-medium);
+}
+
+.cg-network-labels .cg-network-active-label {
+  fill: var(--v2-text-text-base);
+}

@@ -3,16 +3,19 @@ import {
   ErrorBoundary,
   For,
   Show,
+  Suspense,
   Match,
   Switch,
   createMemo,
   createEffect,
   createSignal,
+  lazy,
   on,
   onCleanup,
   untrack,
   type Accessor,
 } from "solid-js"
+import { useSearchParams } from "@solidjs/router"
 import { createStore } from "solid-js/store"
 import { ResizeHandle } from "@opencode/ui/resize-handle"
 import type { BackgroundTask, MountedSession, SessionScreen } from "@opencode/plugin/gui"
@@ -51,6 +54,8 @@ import { reviewGlyphFill, SessionReviewToggle } from "./header/session-header-ac
 import { createTimelineCache } from "./timeline/cache"
 import { createPanelMotion, holdLandingWidth, panelOpacity, setPanelResizing } from "@/shell/panel-motion"
 
+const ChangeGraph = lazy(async () => ({ default: (await import("./change-graph/page")).ChangeGraph }))
+
 export function SessionScreenView(props: { session: SessionModel }) {
   // Link handling for the rest of the screen; each cached timeline provides its own for its session.
   const mounted = createMountedSession(props.session)
@@ -82,6 +87,18 @@ function SessionScreenContent(props: {
   const attachment = usePluginAttachment()
   const settings = useSettings()
   const server = useServer()
+  const [search, setSearch] = useSearchParams<{ view?: string }>()
+  const sessionDirectory = createMemo(() => session.data.info()?.location.directory)
+
+  const graphTarget = createMemo(() => {
+    if (search.view !== "change-graph") return
+    const directory = sessionDirectory()
+    const sessionID = session.identity.sessionID()
+
+    return directory && sessionID ? { directory, sessionID } : undefined
+  })
+
+  const closeGraph = () => setSearch({ view: undefined }, { replace: true, scroll: false })
   const isDesktop = session.isDesktop
   const bottomMobileTabs = () => settings.general.mobileTitlebarPosition() === "bottom"
   const sidebar = createPanelSidebar()
@@ -128,7 +145,7 @@ function SessionScreenContent(props: {
 
   const mobileView = attachment.mobile.current
 
-  const conversationVisible = createMemo(() => isDesktop() || mobileView() === "session")
+  const conversationVisible = createMemo(() => !graphTarget() && (isDesktop() || mobileView() === "session"))
 
   const timeline = createSessionTimelineInteraction(session, conversationVisible)
 
@@ -152,7 +169,7 @@ function SessionScreenContent(props: {
   const sideVisible = createMemo(() => isDesktop() && screen.side.open())
 
   const location = {
-    directory: () => session.data.info()?.location.directory,
+    directory: sessionDirectory,
     project: createMemo(() => {
       const info = session.data.info()
 
@@ -469,6 +486,7 @@ function SessionScreenContent(props: {
               model={model}
               suggestionBoundary={timeline.visible}
               onReview={() => attachment.openTab("review:changes", props.view())}
+              onChangeGraph={() => setSearch({ view: "change-graph" }, { scroll: false })}
             />
           )}
         </Show>
@@ -479,7 +497,11 @@ function SessionScreenContent(props: {
 
   return (
     <>
-      <div class="flex-1 min-h-0 flex flex-col gap-2 px-[var(--shell-inline-inset,8px)] pb-[var(--shell-bottom-inset,8px)] pt-[var(--shell-top-inset,8px)]">
+      <div
+        inert={!!graphTarget()}
+        classList={{ invisible: !!graphTarget() }}
+        class="flex-1 min-h-0 flex flex-col gap-2 px-[var(--shell-inline-inset,8px)] pb-[var(--shell-bottom-inset,8px)] pt-[var(--shell-top-inset,8px)]"
+      >
         <div ref={screen.panel.ref} data-pane-row class="relative flex-1 min-h-0 flex flex-col md:flex-row gap-2">
           <div
             ref={chat}
@@ -618,6 +640,15 @@ function SessionScreenContent(props: {
           </div>
         </Show>
       </div>
+      <Show when={graphTarget()} keyed>
+        {(target) => (
+          <section class="absolute inset-0 z-10 flex min-h-0 min-w-0 flex-col bg-background-base">
+            <Suspense fallback={<div role="status" class="p-4">{language.t("common.loading")}</div>}>
+              <ChangeGraph {...target} onBack={closeGraph} />
+            </Suspense>
+          </section>
+        )}
+      </Show>
       <drag.Layer />
     </>
   )
