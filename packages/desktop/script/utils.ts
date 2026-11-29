@@ -1,11 +1,8 @@
 import { chmod, copyFile, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { Option, Schema } from "effect"
 
 const CLI_VERSION = "dev"
-
-const Manifest = Schema.fromJsonString(Schema.Struct({ version: Schema.NonEmptyString }))
 
 export type Channel = "dev" | "beta" | "prod"
 
@@ -108,12 +105,14 @@ export async function copyBuiltCliToResources(root: string, dest = windowsify("r
 // prints for --version. Writing it next to the executable spares the desktop a ~400 ms spawn of the
 // 200 MB binary on first launch.
 async function copyCliToResources(pkg: string, dest: string) {
+  const { Option, Schema } = await import("effect")
+  const manifestSchema = Schema.fromJsonString(Schema.Struct({ version: Schema.NonEmptyString }))
   const cli = getCurrentCli()
   await copyFile(join(pkg, "bin", cli.os === "win32" ? "opencode.exe" : "opencode"), dest)
   await prepareCli(dest)
 
   const manifest = Option.getOrUndefined(
-    Schema.decodeUnknownOption(Manifest)(await Bun.file(join(pkg, "package.json")).text()),
+    Schema.decodeUnknownOption(manifestSchema)(await Bun.file(join(pkg, "package.json")).text()),
   )
 
   if (!manifest) throw new Error(`Bundled CLI package has no version: ${pkg}`)

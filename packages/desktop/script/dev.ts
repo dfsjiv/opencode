@@ -1,6 +1,5 @@
 import { $ } from "bun"
 import { Database } from "bun:sqlite"
-import { Option, Schema } from "effect"
 import { createHash } from "node:crypto"
 import {
   closeSync,
@@ -31,7 +30,7 @@ async function main() {
 
   if (options.server.type === "build") process.env.OPENCODE_DESKTOP_SERVER_CHANNEL = "local"
   process.env.OPENCODE_DESKTOP_ISOLATED_SERVER ??= "1"
-  cloneLockedDevProfile()
+  await cloneLockedDevProfile()
   await prepareDesktop()
   await prepareDevServer(options.server)
   await startDesktop(options.electron)
@@ -91,7 +90,10 @@ async function prepareServer(source: ServerSource) {
 function buildWebUi() {
   const started = performance.now()
 
-  const build = Bun.spawn(["bun", "run", "build"], {
+  // Source checkouts serve the pairing UI without its maps. Keep them for configured Sentry uploads.
+  const uploadMaps = process.env.SENTRY_AUTH_TOKEN && process.env.SENTRY_ORG && process.env.SENTRY_PROJECT
+
+  const build = Bun.spawn(uploadMaps ? ["bun", "run", "build"] : ["bun", "run", "build", "--sourcemap", "false"], {
     cwd: join(import.meta.dirname, "../../app"),
     env: { ...process.env, VITE_OPENCODE_SERVER_MODE: "origin" },
     stdio: ["ignore", "ignore", "ignore"],
@@ -169,13 +171,13 @@ function isProfileLocked(userData: string) {
   return isPidAlive(pid)
 }
 
-const RegisteredServicePid = Schema.fromJsonString(Schema.Struct({ pid: Schema.Number }))
-
-function hasLiveRegisteredService(serviceFile: string) {
+async function hasLiveRegisteredService(serviceFile: string) {
   if (!existsSync(serviceFile)) return false
 
   try {
-    const decoded = Option.getOrUndefined(Schema.decodeUnknownOption(RegisteredServicePid)(readFileSync(serviceFile, "utf8")))
+    const { Option, Schema } = await import("effect")
+    const registeredService = Schema.fromJsonString(Schema.Struct({ pid: Schema.Number }))
+    const decoded = Option.getOrUndefined(Schema.decodeUnknownOption(registeredService)(readFileSync(serviceFile, "utf8")))
 
     return decoded ? isPidAlive(decoded.pid) : false
   } catch {
@@ -185,7 +187,7 @@ function hasLiveRegisteredService(serviceFile: string) {
 
 // When OpenCode Dev is already running, snapshot only its small desktop profile (`drafts.sqlite` + window state)
 // into a per-worktree temp userData dir while sharing the main OpenCode database (`~/.local/share/opencode`) in place.
-function cloneLockedDevProfile() {
+async function cloneLockedDevProfile() {
   if (process.env.OPENCODE_DESKTOP_USER_DATA || process.env.OPENCODE_DESKTOP_TEST_ROOT) return
   const sourceDir = defaultDevUserData()
 
@@ -217,7 +219,7 @@ function cloneLockedDevProfile() {
 
   const isolatedServiceFile = join(sourceDir, "opencode", "service-local.json")
 
-  if (hasLiveRegisteredService(isolatedServiceFile)) {
+  if (await hasLiveRegisteredService(isolatedServiceFile)) {
     process.env.XDG_STATE_HOME = sourceDir
     process.env.OPENCODE_DESKTOP_REUSE_SERVICE_FILE = isolatedServiceFile
   }

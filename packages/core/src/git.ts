@@ -1096,23 +1096,25 @@ const layer = Layer.effect(
       limit: number,
       offset: number,
     ) {
-      const [revision, current, refs] = yield* Effect.all(
-        [
-          head(repository),
-          branch(repository),
-          repositoryOperation("history", repository, [
-            "for-each-ref",
-            "--format=%(objectname) %(refname:lstrip=2)",
-            "refs/heads",
-          ]),
-        ],
-        { concurrency: 3 },
-      )
+      // Git already marks the checked-out branch in this worktree's refs. Read its
+      // object ID and unambiguous display name in the same process as the other tips.
+      const refs = yield* repositoryOperation("history", repository, [
+        "for-each-ref",
+        "--format=%(objectname)%09%(refname:lstrip=2)%09%(if)%(HEAD)%(then)%(refname:short)%(end)",
+        "refs/heads",
+      ])
       const tips = new Map<string, string[]>()
+      let checkout: readonly [string, string] | undefined
       for (const line of refs.text.trimEnd().split("\n").filter(Boolean)) {
-        const [hash, name] = line.trimEnd().split(" ")
-        tips.set(hash, [...(tips.get(hash) ?? []), name])
+        const [hash, name, checkedOut] = line.trimEnd().split("\t")
+        const names = tips.get(hash)
+        if (names) names.push(name)
+        else tips.set(hash, [name])
+        if (checkedOut) checkout = [hash, checkedOut]
       }
+      // Detached HEAD and an unborn branch have no current entry in refs/heads.
+      const [revision, current] = checkout ??
+        (yield* Effect.all([head(repository), branch(repository)], { concurrency: 2 }))
       const log = yield* repositoryOperation("history", repository, [
         "log",
         "--topo-order",

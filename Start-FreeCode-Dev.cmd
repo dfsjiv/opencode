@@ -44,11 +44,11 @@ if defined NO_PROXY (
     set "NO_PROXY=localhost,127.0.0.1,::1"
 )
 
-pushd "%FREECODE_ROOT%" || goto failed
+pushd "%FREECODE_ROOT%packages\desktop" || goto failed
 title FreeCode - Developer Mode
 echo Starting FreeCode in developer mode...
 echo Profile: "%OPENCODE_DESKTOP_TEST_ROOT%"
-"%FREECODE_BUN%" run dev:desktop --build-server
+"%FREECODE_BUN%" run script/dev.ts --build-server
 set "FREECODE_EXIT_CODE=%ERRORLEVEL%"
 popd
 
