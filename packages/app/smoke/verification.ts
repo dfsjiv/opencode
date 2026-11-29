@@ -226,6 +226,7 @@ async function isolatedEnvironment(target: string) {
     OPENCODE_CHANNEL: "local",
     OPENCODE_DB: join(target, "data", "opencode.sqlite"),
     OPENCODE_DISABLE_MODELS_FETCH: "1",
+    OPENCODE_DESKTOP_SKIP_WEB_UI: "1",
     OPENCODE_TEST_ONBOARDING: "0",
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1",
   }

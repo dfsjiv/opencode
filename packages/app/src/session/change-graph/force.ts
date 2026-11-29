@@ -10,6 +10,8 @@ const goldenAngle = Math.PI * (3 - Math.sqrt(5))
 
 const reach = 132
 
+const cellKey = (x: number, y: number) => (x + 32768) * 65536 + (y + 32768)
+
 function angle(id: string) {
   let hash = 0
 
@@ -21,6 +23,8 @@ function angle(id: string) {
 /** Coordinates are independent of the camera. Only the mounted canvas schedules frames. */
 export function createForceSimulation() {
   const points = new Map<string, Point>()
+  const cells = new Map<number, Point[]>()
+  const pool: Point[][] = []
   let links: Spring[] = []
   let alpha = 0
   let pinned: Point | undefined
@@ -114,20 +118,21 @@ export function createForceSimulation() {
       b.vy -= dy * k * bias
     }
 
-    // Repulsion has a finite range. Bucket points to avoid comparing every pair in a large transcript.
-    const cells = new Map<number, Map<number, Point[]>>()
+    // Repulsion has a finite range. Reuse a flat spatial hash and bucket pool to avoid per-frame GC churn.
+    for (const bucket of cells.values()) {
+      bucket.length = 0
+      pool.push(bucket)
+    }
+
+    cells.clear()
 
     for (const point of points.values()) {
       const x = Math.floor(point.x / reach)
       const y = Math.floor(point.y / reach)
 
       for (let i = x - 1; i <= x + 1; i++) {
-        const column = cells.get(i)
-
-        if (!column) continue
-
         for (let j = y - 1; j <= y + 1; j++) {
-          const bucket = column.get(j)
+          const bucket = cells.get(cellKey(i, j))
 
           if (!bucket) continue
 
@@ -151,13 +156,16 @@ export function createForceSimulation() {
         }
       }
 
-      let column = cells.get(x)
+      const key = cellKey(x, y)
+      const bucket = cells.get(key)
 
-      if (!column) cells.set(x, (column = new Map()))
-      const bucket = column.get(y)
-
-      if (bucket) bucket.push(point)
-      else column.set(y, [point])
+      if (bucket) {
+        bucket.push(point)
+      } else {
+        const next = pool.pop() ?? []
+        next.push(point)
+        cells.set(key, next)
+      }
     }
 
     for (const point of points.values()) {

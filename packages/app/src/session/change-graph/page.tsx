@@ -329,14 +329,42 @@ function DirectoryGraph(props: Props) {
 
   // History contains at most 32 commit summaries and no diffs. Keep the rendered graph in
   // place when a background read returns the same commits, branch labels and checkout.
-  const git = createMemo(() => valueOf(history.view()), undefined, {
-    equals: (prev, next) => prev === next || JSON.stringify(prev) === JSON.stringify(next),
-  })
+  const sameHistory = (
+    prev: ReturnType<typeof valueOf<NonNullable<ReturnType<typeof history.view>> extends View<infer U> ? U : never>>,
+    next: ReturnType<typeof valueOf<NonNullable<ReturnType<typeof history.view>> extends View<infer U> ? U : never>>,
+  ) => {
+    if (prev === next) return true
+
+    if (!prev || !next) return false
+
+    if (prev.git !== next.git || prev.head !== next.head || prev.branch !== next.branch || prev.next !== next.next) {
+      return false
+    }
+
+    if (prev.commits.length !== next.commits.length) return false
+
+    return prev.commits.every((a, i) => {
+      const b = next.commits[i]
+
+      return (
+        !!b &&
+        a.hash === b.hash &&
+        a.subject === b.subject &&
+        a.branches.length === b.branches.length &&
+        a.branches.every((name, j) => name === b.branches[j])
+      )
+    })
+  }
+
+  const git = createMemo(() => valueOf(history.view()), undefined, { equals: sameHistory })
 
   const [visible, setVisible] = createSignal<boolean>()
+  const [pollDelay, setPollDelay] = createSignal(5_000)
   let surface!: HTMLElement
 
   function refreshLatest() {
+    setPollDelay(5_000)
+
     if (visible() && offset() === 0) history.invalidate()
   }
 
@@ -366,12 +394,27 @@ function DirectoryGraph(props: Props) {
       if (shown && previous === false) refreshLatest()
     }),
   )
+  createEffect(
+    on(
+      git,
+      () => {
+        setPollDelay(5_000)
+      },
+      { defer: true },
+    ),
+  )
   createEffect(() => {
     // Same-branch commits and refs advanced by a different worktree don't necessarily
-    // change this checkout's .git/HEAD file. Re-read the visible first page after each
-    // settled request. Historical pages stay put until the user navigates back.
+    // change this checkout's .git/HEAD file. Re-read the visible first page with adaptive
+    // backoff (5s -> 15s -> 30s) when idle, resetting immediately on activity or focus.
     if (!visible() || offset() !== 0 || history.pending() || !git()?.git) return
-    const timer = setTimeout(history.invalidate, 5_000)
+    const delay = pollDelay()
+
+    const timer = setTimeout(() => {
+      setPollDelay((current) => (current < 15_000 ? 15_000 : 30_000))
+      history.invalidate()
+    }, delay)
+
     onCleanup(() => clearTimeout(timer))
   })
 

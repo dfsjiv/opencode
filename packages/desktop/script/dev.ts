@@ -76,7 +76,8 @@ async function prepareDevServer(source: ServerSource) {
 async function prepareServer(source: ServerSource) {
   if (source.type === "download")
     return downloadCliToResources(source.version, windowsify("resources/opencode-cli-dev"))
-  buildWebUi()
+
+  if (process.env.OPENCODE_DESKTOP_SKIP_WEB_UI !== "1") buildWebUi()
   process.env.OPENCODE_DESKTOP_CLI_DEV = join(import.meta.dirname, "../../cli")
 
   if (process.platform !== "win32") return

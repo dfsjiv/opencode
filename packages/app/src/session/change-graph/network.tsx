@@ -238,11 +238,16 @@ export function ChangeNetwork(props: {
           continue
         visible.add(node.id)
         placed.push({ ...p, right, bottom })
-        const tx = String(p.x + width / 2)
-        text.setAttribute("x", tx)
-        text.setAttribute("y", String(p.y + 12))
+        const tx = String(Math.round(p.x + width / 2))
+        const ty = String(Math.round(p.y + 12))
 
-        for (const span of text.querySelectorAll("tspan")) span.setAttribute("x", tx)
+        if (text.getAttribute("x") !== tx) {
+          text.setAttribute("x", tx)
+
+          for (let i = 0; i < text.children.length; i++) text.children[i]?.setAttribute("x", tx)
+        }
+
+        if (text.getAttribute("y") !== ty) text.setAttribute("y", ty)
 
         break
       }
