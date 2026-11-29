@@ -1091,7 +1091,9 @@ const layer = Layer.effect(
       }
     })
 
-    const listHistory = Effect.fn("Git.history.list")(function* (
+    const inFlightHistory = new Map<string, Effect.Effect<Vcs.History, OperationError>>()
+
+    const listHistoryOnce = Effect.fn("Git.history.list.run")(function* (
       repository: Repository,
       limit: number,
       offset: number,
@@ -1149,6 +1151,23 @@ const layer = Layer.effect(
         commits: commits.slice(0, limit),
         next: commits.length > limit ? offset + limit : undefined,
       }
+    })
+
+    const listHistory = Effect.fn("Git.history.list")(function* (
+      repository: Repository,
+      limit: number,
+      offset: number,
+    ) {
+      const key = `${repository.worktree}\0${limit}\0${offset}`
+      const existing = inFlightHistory.get(key)
+      if (existing) return yield* existing
+      const shared = yield* Effect.cached(
+        listHistoryOnce(repository, limit, offset).pipe(
+          Effect.ensuring(Effect.sync(() => inFlightHistory.delete(key))),
+        ),
+      )
+      inFlightHistory.set(key, shared)
+      return yield* shared
     })
 
     const readCommit = Effect.fn("Git.history.commit")(function* (repository: Repository, hash: string) {

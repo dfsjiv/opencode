@@ -3,7 +3,7 @@ import { OpenCode } from "@opencode/client"
 import { Service } from "@opencode/client/service"
 import { randomBytes } from "node:crypto"
 import { closeSync, openSync } from "node:fs"
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { dirname, delimiter, join, resolve } from "node:path"
 import { checkRestartedHistory, runRemoteVerification, runVerificationFlows } from "./verification-flows"
 import { runChangeGraphSmoke } from "./change-graph"
@@ -20,6 +20,8 @@ process.env.no_proxy = noProxy
 const scratch = join(root, "tmp")
 
 await mkdir(scratch, { recursive: true })
+
+await pruneOldArtifacts(scratch, 3)
 
 const profile = await mkdtemp(join(scratch, "desktop-verify-"))
 
@@ -194,6 +196,24 @@ function redact(message: string, localPassword?: string) {
   message = message.replaceAll(remotePassword, "[redacted]")
 
   return localPassword ? message.replaceAll(localPassword, "[redacted]") : message
+}
+
+async function pruneOldArtifacts(dir: string, keep: number) {
+  const entries = (await readdir(dir)).filter((name) => name.startsWith("desktop-verify-"))
+
+  if (entries.length <= keep) return
+
+  const dated = await Promise.all(
+    entries.map(async (name) => {
+      const target = join(dir, name)
+      const info = await stat(target).catch(() => undefined)
+
+      return { target, mtime: info?.mtimeMs ?? 0 }
+    }),
+  )
+
+  dated.sort((a, b) => b.mtime - a.mtime)
+  await Promise.all(dated.slice(keep).map(({ target }) => rm(target, { recursive: true, force: true }).catch(() => undefined)))
 }
 
 async function isolatedEnvironment(target: string) {

@@ -253,16 +253,25 @@ export function ChangeNetwork(props: {
       }
     }
 
-    for (const [id, text] of texts) text.style.visibility = visible.has(id) ? "visible" : "hidden"
+    for (const [id, text] of texts) {
+      const next = visible.has(id) ? "visible" : "hidden"
+
+      if (text.style.visibility !== next) text.style.visibility = next
+    }
   }
 
-  function paint(refit = false) {
+  let tickCount = 0
+
+  function paint(refit = false, renderLabels = true) {
     if (!plane) return
 
     for (const [id, element] of groups) {
       const point = simulation.points.get(id)
 
-      if (point) element.setAttribute("transform", `translate(${point.x} ${point.y})`)
+      if (!point) continue
+      const next = `translate(${Math.round(point.x * 10) / 10} ${Math.round(point.y * 10) / 10})`
+
+      if (element.getAttribute("transform") !== next) element.setAttribute("transform", next)
     }
 
     for (const [id, element] of lines) {
@@ -273,14 +282,22 @@ export function ChangeNetwork(props: {
       const b = simulation.points.get(edge.to)
 
       if (!a || !b) continue
-      element.setAttribute("x1", String(a.x))
-      element.setAttribute("y1", String(a.y))
-      element.setAttribute("x2", String(b.x))
-      element.setAttribute("y2", String(b.y))
+      const x1 = String(Math.round(a.x * 10) / 10)
+      const y1 = String(Math.round(a.y * 10) / 10)
+      const x2 = String(Math.round(b.x * 10) / 10)
+      const y2 = String(Math.round(b.y * 10) / 10)
+
+      if (element.getAttribute("x1") !== x1) element.setAttribute("x1", x1)
+
+      if (element.getAttribute("y1") !== y1) element.setAttribute("y1", y1)
+
+      if (element.getAttribute("x2") !== x2) element.setAttribute("x2", x2)
+
+      if (element.getAttribute("y2") !== y2) element.setAttribute("y2", y2)
     }
 
     if (refit && followBounds) fit()
-    else paintLabels()
+    else if (renderLabels) paintLabels()
   }
 
   function updateCamera(next: Camera) {
@@ -356,9 +373,10 @@ export function ChangeNetwork(props: {
     const step = () => {
       frame = 0
       const running = simulation.tick()
+      tickCount++
 
       if (running) frame = requestAnimationFrame(step)
-      paint(!running)
+      paint(!running, !running || tickCount % 2 === 0)
     }
 
     frame = requestAnimationFrame(step)

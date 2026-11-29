@@ -13,4 +13,6 @@ await $`rm -rf ${dest}`
 
 await $`cp -R ${src} ${dest}`
 
+await Bun.write(`${dest}/.channel`, channel)
+
 console.log(`Copied ${channel} icons from ${src} to ${dest}`)

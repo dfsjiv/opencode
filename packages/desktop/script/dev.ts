@@ -37,10 +37,14 @@ async function main() {
 }
 
 async function prepareDesktop() {
-  await Promise.all([
-    $`bun run install-electron`,
-    $`bun ./script/copy-icons.ts ${process.env.OPENCODE_CHANNEL ?? "dev"}`,
-  ])
+  const channel = process.env.OPENCODE_CHANNEL ?? "dev"
+  const stamp = join("resources", "icons", ".channel")
+  const iconsReady = existsSync(stamp) && readFileSync(stamp, "utf8").trim() === channel
+
+  const tasks = [$`bun run install-electron`]
+
+  if (!iconsReady) tasks.push($`bun ./script/copy-icons.ts ${channel}`)
+  await Promise.all(tasks)
 
   if (process.platform === "darwin") process.env.ELECTRON_EXEC_PATH = await prepareDevElectron()
 }
