@@ -184,10 +184,74 @@ export function ChangeNetwork(props: {
     return result.sort((a, b) => b.priority - a.priority)
   })
 
+  const dotGrid = new Map<number, { id: string; x: number; y: number; r: number }[]>()
+  const dotPool: { id: string; x: number; y: number; r: number }[][] = []
+  const placed: { x: number; y: number; right: number; bottom: number }[] = []
+  const visible = new Set<string>()
+  const dotCellSize = 96
+  const dotCellKey = (cx: number, cy: number) => (cx + 16384) * 32768 + (cy + 16384)
+
   // Place text in screen space. Only the most useful labels that fit between the dots are painted.
   function paintLabels() {
-    const placed: { x: number; y: number; right: number; bottom: number }[] = []
-    const visible = new Set<string>()
+    placed.length = 0
+    visible.clear()
+
+    for (const bucket of dotGrid.values()) {
+      bucket.length = 0
+      dotPool.push(bucket)
+    }
+
+    dotGrid.clear()
+    let maxDotRadius = 0
+
+    for (const node of props.graph.nodes) {
+      const q = simulation.points.get(node.id)
+
+      if (!q) continue
+      const x = q.x * camera.scale + camera.x
+      const y = q.y * camera.scale + camera.y
+      const r = node.radius * camera.scale + 2
+
+      if (x + r < 0 || x - r > size.width || y + r < 0 || y - r > size.height) continue
+
+      if (r > maxDotRadius) maxDotRadius = r
+      const key = dotCellKey(Math.floor(x / dotCellSize), Math.floor(y / dotCellSize))
+      const bucket = dotGrid.get(key)
+
+      if (bucket) {
+        bucket.push({ id: node.id, x, y, r })
+      } else {
+        const next = dotPool.pop() ?? []
+        next.push({ id: node.id, x, y, r })
+        dotGrid.set(key, next)
+      }
+    }
+
+    function overlapsDot(selfID: string, left: number, top: number, right: number, bottom: number) {
+      const minX = Math.floor((left - maxDotRadius) / dotCellSize)
+      const maxX = Math.floor((right + maxDotRadius) / dotCellSize)
+      const minY = Math.floor((top - maxDotRadius) / dotCellSize)
+      const maxY = Math.floor((bottom + maxDotRadius) / dotCellSize)
+
+      for (let gx = minX; gx <= maxX; gx++) {
+        for (let gy = minY; gy <= maxY; gy++) {
+          const bucket = dotGrid.get(dotCellKey(gx, gy))
+
+          if (!bucket) continue
+
+          for (const dot of bucket) {
+            if (dot.id === selfID) continue
+
+            if (dot.x + dot.r > left && dot.x - dot.r < right && dot.y + dot.r > top && dot.y - dot.r < bottom) {
+              return true
+            }
+          }
+        }
+      }
+
+      return false
+    }
+
     const limit = Math.max(3, Math.min(24, Math.round((size.width * size.height) / 23000)))
 
     for (const { node, priority, width, height } of labels()) {
@@ -221,21 +285,7 @@ export function ChangeNetwork(props: {
           continue
 
         // An active label has precedence. Other labels should never cover an interactive dot.
-        if (
-          priority < 8 &&
-          props.graph.nodes.some((other) => {
-            if (other.id === node.id) return false
-            const q = simulation.points.get(other.id)
-
-            if (!q) return false
-            const x = q.x * camera.scale + camera.x
-            const y = q.y * camera.scale + camera.y
-            const radius = other.radius * camera.scale + 2
-
-            return x + radius > p.x && x - radius < right && y + radius > p.y && y - radius < bottom
-          })
-        )
-          continue
+        if (priority < 8 && overlapsDot(node.id, p.x, p.y, right, bottom)) continue
         visible.add(node.id)
         placed.push({ ...p, right, bottom })
         const tx = String(Math.round(p.x + width / 2))
