@@ -1,7 +1,7 @@
 import type { FileDiffInfo } from "@opencode/client/promise"
 import { Loader } from "@opencode/ui/loader"
 import { sameDirectory } from "@opencode/util/path"
-import { batch, createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useServerSDK } from "@/runtime/server/client"
 import { createExtensionLoad } from "@/settings/extension-load"
@@ -144,12 +144,12 @@ function FileChanges(props: { files: readonly FileDiffInfo[] }) {
   )
 }
 
-function GitChanges(props: { directory: string; hash?: string; revision: number }) {
+function GitChanges(props: { directory: string; hash?: string; revision: number; head?: string }) {
   const server = useServerSDK()
   const language = useLanguage()
 
   const detail = createExtensionLoad({
-    key: () => props.revision,
+    key: () => JSON.stringify([props.revision, props.head]),
     task: async (_, signal) => {
       const location = { directory: props.directory }
 
@@ -327,7 +327,54 @@ function DirectoryGraph(props: Props) {
     ),
   )
 
-  const git = () => valueOf(history.view())
+  // History contains at most 32 commit summaries and no diffs. Keep the rendered graph in
+  // place when a background read returns the same commits, branch labels and checkout.
+  const git = createMemo(() => valueOf(history.view()), undefined, {
+    equals: (prev, next) => prev === next || JSON.stringify(prev) === JSON.stringify(next),
+  })
+
+  const [visible, setVisible] = createSignal<boolean>()
+  let surface!: HTMLElement
+
+  function refreshLatest() {
+    if (visible() && offset() === 0) history.invalidate()
+  }
+
+  onMount(() => {
+    let intersects = false
+    const visibility = () => setVisible(intersects && !document.hidden)
+
+    const observer = new IntersectionObserver(([entry]) => {
+      intersects = entry?.isIntersecting ?? false
+      visibility()
+    })
+
+    observer.observe(surface)
+    const events = server.event.location(location.directory)
+    onCleanup(events.on("vcs.branch.updated", refreshLatest))
+    onCleanup(events.on("session.idle", refreshLatest))
+    document.addEventListener("visibilitychange", visibility)
+    window.addEventListener("focus", refreshLatest)
+    onCleanup(() => {
+      observer.disconnect()
+      document.removeEventListener("visibilitychange", visibility)
+      window.removeEventListener("focus", refreshLatest)
+    })
+  })
+  createEffect(
+    on(visible, (shown, previous) => {
+      if (shown && previous === false) refreshLatest()
+    }),
+  )
+  createEffect(() => {
+    // Same-branch commits and refs advanced by a different worktree don't necessarily
+    // change this checkout's .git/HEAD file. Re-read the visible first page after each
+    // settled request. Historical pages stay put until the user navigates back.
+    if (!visible() || offset() !== 0 || history.pending() || !git()?.git) return
+    const timer = setTimeout(history.invalidate, 5_000)
+    onCleanup(() => clearTimeout(timer))
+  })
+
   const ai = () => valueOf(activity.view())
   const commits = () => git()?.commits ?? []
   const tasks = () => ai()?.tasks ?? []
@@ -471,7 +518,7 @@ function DirectoryGraph(props: Props) {
   const kindLabel = (kind: "commit" | "worktree" | "task" | "operation") => language.t(`session.changeGraph.${kind}`)
 
   return (
-    <main class="cg-page" classList={{ "cg-page-docked": !!props.docked }}>
+    <main ref={surface} class="cg-page" classList={{ "cg-page-docked": !!props.docked }}>
       <header class="cg-header">
         <button type="button" class="cg-action cg-back" onClick={() => props.onBack()}>
           <span aria-hidden="true">←</span>
@@ -794,7 +841,7 @@ function DirectoryGraph(props: Props) {
                         <span class="cg-branch-pill">{git()?.branch || git()?.head?.slice(0, 8)}</span>
                       </Show>
                     </div>
-                    <GitChanges directory={props.directory} revision={revision()} />
+                    <GitChanges directory={props.directory} revision={revision()} head={git()?.head} />
                   </Match>
                   <Match when={selectedTask()}>
                     {(task) => (

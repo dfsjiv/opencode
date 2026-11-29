@@ -67,6 +67,11 @@ export function createExtensionLoad<T, K>(input: { key: () => K; task: (key: K, 
 
   return {
     view: createMemo(() => extensionLoadView(loadState(), input.key())),
+    pending: () => {
+      const status = loadState().status
+
+      return status === "loading" || status === "refreshing"
+    },
     retry: () => dispatch({ type: "retry.requested" }),
     invalidate: () => dispatch({ type: "invalidated" }),
   }

@@ -16,6 +16,7 @@ import {
   type Accessor,
 } from "solid-js"
 import { useSearchParams } from "@solidjs/router"
+import { createElementSize } from "@solid-primitives/resize-observer"
 import { createStore } from "solid-js/store"
 import { ResizeHandle } from "@opencode/ui/resize-handle"
 import type { BackgroundTask, MountedSession, SessionScreen } from "@opencode/plugin/gui"
@@ -100,9 +101,29 @@ function SessionScreenContent(props: {
   })
 
   const isDesktop = session.isDesktop
-  const graphDocked = createMemo(() => !!graphTarget() && isDesktop() && search.layout !== "full")
-  const graphOverlay = createMemo(() => !!graphTarget() && !graphDocked())
-  const [graphWidth, setGraphWidth] = createSignal(560)
+  let splitRow: HTMLDivElement | undefined
+  const [preferredGraphWidth, setPreferredGraphWidth] = createSignal(560)
+  const splitSize = createElementSize(() => (graphTarget() && isDesktop() ? splitRow : undefined))
+
+  const graphMax = () => {
+    const width = splitSize.width ?? 0
+
+    // The conversation frame has 8px desktop shell padding on either side of the actual chat.
+    return Math.min(Math.round(width * 0.72), width - SESSION_PANEL_WIDTH_MIN - 16)
+  }
+
+  const canDockGraph = () => isDesktop() && graphMax() >= CHANGE_GRAPH_WIDTH_MIN
+  const graphWidth = () => Math.min(preferredGraphWidth(), graphMax())
+
+  const graphLayout = createMemo(() => {
+    if (!graphTarget()) return
+
+    if (!isDesktop() || search.layout === "full") return "full"
+
+    if (splitSize.width !== null) return canDockGraph() ? "docked" : "full"
+  })
+
+  const graphOverlay = () => graphLayout() === "full"
 
   const closeGraph = () => setSearch({ view: undefined, layout: undefined }, { replace: true, scroll: false })
 
@@ -510,7 +531,7 @@ function SessionScreenContent(props: {
 
   return (
     <>
-      <div class="flex-1 min-h-0 min-w-0 flex flex-row">
+      <div ref={splitRow} class="flex-1 min-h-0 min-w-0 flex flex-row">
         <div
           inert={graphOverlay()}
           classList={{ invisible: graphOverlay() }}
@@ -654,7 +675,7 @@ function SessionScreenContent(props: {
           </div>
         </Show>
         </div>
-        <Show when={graphDocked() ? graphTarget() : undefined} keyed>
+        <Show when={graphLayout() === "docked" ? graphTarget() : undefined} keyed>
           {(target) => (
             <aside
               data-slot="session-change-graph-side"
@@ -667,8 +688,8 @@ function SessionScreenContent(props: {
                 edge="start"
                 size={graphWidth()}
                 min={CHANGE_GRAPH_WIDTH_MIN}
-                max={typeof window === "undefined" ? 960 : Math.max(CHANGE_GRAPH_WIDTH_MIN, Math.round(window.innerWidth * 0.72))}
-                onResize={setGraphWidth}
+                max={graphMax()}
+                onResize={setPreferredGraphWidth}
                 onDraggingChange={setPanelResizing}
               />
               <div class="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden rounded-[10px] border border-v2-border-border-base bg-background-base shadow-[var(--v2-elevation-raised)]">
@@ -693,7 +714,7 @@ function SessionScreenContent(props: {
               <ChangeGraph
                 {...target}
                 sessionUpdated={sessionUpdated()}
-                onToggleDock={isDesktop() ? toggleGraphLayout : undefined}
+                onToggleDock={canDockGraph() ? toggleGraphLayout : undefined}
                 onBack={closeGraph}
               />
             </Suspense>

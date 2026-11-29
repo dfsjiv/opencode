@@ -28,6 +28,21 @@ const clampScale = (value: number) => Math.min(4, Math.max(0.1, value))
 
 const edgeID = (edge: GraphEdge) => JSON.stringify([edge.type, edge.from, edge.to])
 
+// Only IDs, radii and springs affect the force simulation. Streaming transcript
+// text and operation status still update their labels and accessibility attributes.
+function sameLayout(graph: GraphModel, previous: GraphModel) {
+  if (graph.nodes.length !== previous.nodes.length || graph.edges.length !== previous.edges.length) return false
+
+  return (
+    graph.nodes.every((node, i) => node.id === previous.nodes[i]!.id && node.radius === previous.nodes[i]!.radius) &&
+    graph.edges.every((edge, i) => {
+      const old = previous.edges[i]!
+
+      return edge.from === old.from && edge.to === old.to && edge.type === old.type
+    })
+  )
+}
+
 function labelFor(node: GraphNode) {
   if (node.branches?.length) return compactTitle(node.branches.join(" · "), 24)
 
@@ -236,9 +251,8 @@ export function ChangeNetwork(props: {
     for (const [id, text] of texts) text.style.visibility = visible.has(id) ? "visible" : "hidden"
   }
 
-  function paint() {
+  function paint(refit = false) {
     if (!plane) return
-    plane.setAttribute("transform", `translate(${camera.x} ${camera.y}) scale(${camera.scale})`)
 
     for (const [id, element] of groups) {
       const point = simulation.points.get(id)
@@ -260,7 +274,8 @@ export function ChangeNetwork(props: {
       element.setAttribute("y2", String(b.y))
     }
 
-    paintLabels()
+    if (refit && followBounds) fit()
+    else paintLabels()
   }
 
   function updateCamera(next: Camera) {
@@ -268,7 +283,8 @@ export function ChangeNetwork(props: {
     camera = next
 
     if (changed) props.onZoom(camera.scale)
-    paint()
+    plane.setAttribute("transform", `translate(${camera.x} ${camera.y}) scale(${camera.scale})`)
+    paintLabels()
   }
 
   function fit() {
@@ -327,9 +343,7 @@ export function ChangeNetwork(props: {
 
     if (reduced) {
       simulation.settle()
-
-      if (followBounds) fit()
-      else paint()
+      paint(true)
 
       return
     }
@@ -339,9 +353,7 @@ export function ChangeNetwork(props: {
       const running = simulation.tick()
 
       if (running) frame = requestAnimationFrame(step)
-
-      if (!running && followBounds) fit()
-      else paint()
+      paint(!running)
     }
 
     frame = requestAnimationFrame(step)
@@ -422,11 +434,10 @@ export function ChangeNetwork(props: {
   createEffect(
     on(
       () => props.graph,
-      (graph) => {
+      (graph, previous) => {
+        if (previous && sameLayout(graph, previous)) return
         simulation.update(graph)
-
-        if (followBounds) fit()
-        paint()
+        paint(true)
         animate()
       },
     ),
@@ -443,9 +454,7 @@ export function ChangeNetwork(props: {
       cancelAnimationFrame(frame)
       frame = 0
       simulation.settle()
-
-      if (followBounds) fit()
-      else paint()
+      paint(true)
     }
 
     motion()

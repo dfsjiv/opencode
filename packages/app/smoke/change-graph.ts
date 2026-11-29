@@ -19,6 +19,35 @@ async function captureGraph(page: Page, file: string) {
   }
 }
 
+async function checkDockResize(page: Page, artifacts: string) {
+  const dock = page.locator('[data-slot="session-change-graph-side"]')
+  await page.setViewportSize({ width: 1600, height: 840 })
+  await check(dock).toBeVisible()
+  const handle = dock.locator('[data-component="resize-handle"]').first()
+  const start = await handle.evaluate((element) => element.getBoundingClientRect().x)
+  await handle.dispatchEvent("pointerdown", { pointerId: 33, button: 0, clientX: start, clientY: 300 })
+  await page.evaluate((x) => {
+    window.dispatchEvent(new PointerEvent("pointermove", { pointerId: 33, clientX: x, clientY: 300 }))
+    window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 33, button: 0, clientX: x, clientY: 300 }))
+  }, start - 440)
+
+  const width = () => dock.evaluate((el) => Math.round(el.getBoundingClientRect().width))
+  await check.poll(width).toBe(1000)
+  await page.setViewportSize({ width: 900, height: 840 })
+  const chat = page.getByRole("textbox", { name: "Prompt", exact: true })
+  await check(chat).toBeEditable()
+  const chatWidth = () => dock.evaluate((el) => Math.round(el.previousElementSibling!.getBoundingClientRect().width))
+  await check.poll(chatWidth).toBeGreaterThanOrEqual(400)
+  expect(await width()).toBeLessThanOrEqual(500)
+  await check.poll(() => chat.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(200)
+  await captureGraph(page, join(artifacts, "docked-900.png"))
+  console.log(`900px window: chat ${await chatWidth()}px, graph ${await width()}px.`)
+
+  await page.setViewportSize({ width: 1600, height: 840 })
+  await check.poll(width).toBe(1000)
+  await page.setViewportSize({ width: 1320, height: 840 })
+}
+
 // Use the rendered circle for pointer input. Its label can extend the SVG group's bounding box.
 async function centerOfNode(node: Locator) {
   const circle = node.locator("circle.cg-network-disc")
@@ -260,6 +289,22 @@ export async function runChangeGraphSmoke(
   const detail = page.getByRole("region", { name: "Details", exact: true })
   await check(node("Try idea A")).toBeVisible()
   await check(node("Try idea B")).toBeVisible()
+  await checkDockResize(page, artifacts)
+  await click(node("Working tree"))
+  await check(detail).toContainText("pending.txt")
+  await writeFile(join(fixture.primary, "live.txt"), "Created while the graph was open\n")
+  git("add", "live.txt")
+  const liveCommit = "Commit while the graph is open"
+  const started = Date.now()
+  git("commit", "-m", liveCommit)
+  await check(node(liveCommit)).toBeVisible()
+  console.log(`New commit appeared without refresh after ${Date.now() - started}ms.`)
+  await check(node("Working tree")).toHaveAttribute("aria-pressed", "true")
+  await click(node(liveCommit))
+  await check(detail).toContainText(git("rev-parse", "HEAD"))
+  await check(detail).toContainText("live.txt")
+  await captureGraph(page, join(artifacts, "live-commit.png"))
+  await click(button("Full screen"))
   await click(node("Combine both ideas"))
   await check(detail.getByRole("button", { name: a.slice(0, 8) })).toBeVisible()
   await check(detail.getByRole("button", { name: b.slice(0, 8) })).toBeVisible()
@@ -348,6 +393,7 @@ export async function runChangeGraphSmoke(
   })
 
   await open(notes.title!)
+  await click(button("Full screen"))
   await check(canvas.getByText("This directory is outside a Git worktree.", { exact: true })).toBeVisible()
   const promptNode = canvas.getByRole("button", { name: new RegExp("^" + intro) })
   await click(promptNode)
