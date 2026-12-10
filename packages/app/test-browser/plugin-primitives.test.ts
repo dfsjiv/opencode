@@ -434,10 +434,12 @@ describe("plugin primitives", () => {
   test("session changes wake only the active plugin after asynchronous store preparation and reload", async () => {
     const [listed, setListed] = createSignal<readonly SessionRef[]>([])
     const list = jest.fn(listed)
+
     const activate = async () => {
       const root = createRoot((dispose) => ({ owner: getOwner(), dispose }))
       // Renderer entry loading finishes on a promise turn, outside the instance root.
       await Promise.resolve()
+
       const store = createSessionStore({
         owner: root.owner,
         sessions: { list, current: () => undefined },

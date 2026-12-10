@@ -23,16 +23,23 @@ async function checkDockResize(page: Page, artifacts: string) {
   const dock = page.locator('[data-slot="session-change-graph-side"]')
   await page.setViewportSize({ width: 1600, height: 840 })
   await check(dock).toBeVisible()
+  // Let ResizeObserver deliver the wide layout before the divider snapshots its drag bounds.
+  await page.evaluate(
+    () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  )
   const handle = dock.locator('[data-component="resize-handle"]').first()
+  const width = () => dock.evaluate((el) => Math.round(el.getBoundingClientRect().width))
+  // Exercise an explicit drag that fits the wide layout and must clamp at 900px.
+  const preferredWidth = 1000
+  const delta = preferredWidth - (await width())
   const start = await handle.evaluate((element) => element.getBoundingClientRect().x)
   await handle.dispatchEvent("pointerdown", { pointerId: 33, button: 0, clientX: start, clientY: 300 })
   await page.evaluate((x) => {
     window.dispatchEvent(new PointerEvent("pointermove", { pointerId: 33, clientX: x, clientY: 300 }))
     window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 33, button: 0, clientX: x, clientY: 300 }))
-  }, start - 440)
+  }, start - delta)
 
-  const width = () => dock.evaluate((el) => Math.round(el.getBoundingClientRect().width))
-  await check.poll(width).toBe(1000)
+  await check.poll(width).toBe(preferredWidth)
   await page.setViewportSize({ width: 900, height: 840 })
   const chat = page.getByRole("textbox", { name: "Prompt", exact: true })
   await check(chat).toBeEditable()
@@ -44,7 +51,7 @@ async function checkDockResize(page: Page, artifacts: string) {
   console.log(`900px window: chat ${await chatWidth()}px, graph ${await width()}px.`)
 
   await page.setViewportSize({ width: 1600, height: 840 })
-  await check.poll(width).toBe(1000)
+  await check.poll(width).toBe(preferredWidth)
   await page.setViewportSize({ width: 1320, height: 840 })
 }
 
@@ -180,6 +187,9 @@ export async function runChangeGraphSmoke(
   // Keep the target at a deterministic coordinate between reading its bounds and sending
   // native pointer input. The force tests also exercise the animated integration ticks.
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" })
+  // Electron throttles hidden windows. This regression exercises a visible, interactive session.
+  const focus = await page.context().newCDPSession(page)
+  await focus.send("Emulation.setFocusEmulationEnabled", { enabled: true })
   await page.setViewportSize({ width: 1320, height: 840 })
   await page.bringToFront()
 
@@ -410,6 +420,7 @@ export async function runChangeGraphSmoke(
   await check(detail.getByRole("heading", { level: 2 })).toHaveText("execute #8")
   await check(detail).toContainText("Navigation check 8 complete")
   await changeCamera(page, canvas, node("对比两种菜单布局"), node("探索键盘操作"), detail)
+  await focus.detach()
   console.log(
     "Desktop change graph passed: both branches, merge diff, linked logs, drag, pan, zoom and fit, worktree isolation, reload, and an eight-operation task without Git.",
   )
