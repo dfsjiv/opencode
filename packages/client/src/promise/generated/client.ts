@@ -337,6 +337,7 @@ import type {
   ConfigShellsOutput,
   ExperimentalConfigUpdateInput,
   ExperimentalConfigUpdateOutput,
+  ExperimentalConfigSkillFoldersOutput,
   ExperimentalConfigCustomProvidersOutput,
   ExperimentalConfigProbeCustomProviderInput,
   ExperimentalConfigProbeCustomProviderOutput,
@@ -1884,10 +1885,25 @@ export function make(options: ClientOptions) {
             {
               method: "PATCH",
               path: `/api/experimental/config`,
-              body: { shell: input?.["shell"], customProvider: input?.["customProvider"] },
+              body: {
+                shell: input?.["shell"],
+                customProvider: input?.["customProvider"],
+                skillFolder: input?.["skillFolder"],
+              },
               successStatus: 204,
               declaredStatuses: [400, 401, 404],
               empty: true,
+            },
+            requestOptions,
+          ),
+        skillFolders: (requestOptions?: RequestOptions) =>
+          request<ExperimentalConfigSkillFoldersOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/config/skill-folders`,
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404],
+              empty: false,
             },
             requestOptions,
           ),

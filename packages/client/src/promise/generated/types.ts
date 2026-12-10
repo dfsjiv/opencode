@@ -5104,9 +5104,12 @@ export type ExperimentalConfigUpdateInput = {
         readonly edit?: boolean
       }
     | undefined
+  readonly skillFolder?: { readonly action: "add" | "remove"; readonly path: string } | undefined
 }
 
 export type ExperimentalConfigUpdateOutput = void
+
+export type ExperimentalConfigSkillFoldersOutput = Array<string>
 
 export type ExperimentalConfigCustomProvidersOutput = Array<ConfigCustomProviderProfile>
 

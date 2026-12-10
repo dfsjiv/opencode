@@ -333,6 +333,7 @@ import type {
   ConfigShellsOutput,
   ExperimentalConfigUpdateInput,
   ExperimentalConfigUpdateOutput,
+  ExperimentalConfigSkillFoldersOutput,
   ExperimentalConfigCustomProvidersOutput,
   ExperimentalConfigProbeCustomProviderInput,
   ExperimentalConfigProbeCustomProviderOutput,
@@ -2064,9 +2065,18 @@ const adaptGroupConfig = (raw: RawClient["server.config"]) => ({
 
 const EndpointExperimentalConfigUpdate = (raw: RawClient["server.config"]) => (input?: ExperimentalConfigUpdateInput) =>
   preserveEffect<ExperimentalConfigUpdateOutput>()(
-    raw["config.update"]({ payload: { shell: input?.["shell"], customProvider: input?.["customProvider"] } }).pipe(
-      Effect.mapError(mapClientError),
-    ),
+    raw["config.update"]({
+      payload: {
+        shell: input?.["shell"],
+        customProvider: input?.["customProvider"],
+        skillFolder: input?.["skillFolder"],
+      },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalConfigSkillFolders = (raw: RawClient["server.config"]) => () =>
+  preserveEffect<ExperimentalConfigSkillFoldersOutput>()(
+    raw["config.skillFolders"]({}).pipe(Effect.mapError(mapClientError)),
   )
 
 const EndpointExperimentalConfigCustomProviders = (raw: RawClient["server.config"]) => () =>
@@ -2116,6 +2126,7 @@ const EndpointExperimentalConfigVerificationManifest =
 
 const adaptGroupExperimentalConfig = (raw: RawClient["server.config"]) => ({
   update: EndpointExperimentalConfigUpdate(raw),
+  skillFolders: EndpointExperimentalConfigSkillFolders(raw),
   customProviders: EndpointExperimentalConfigCustomProviders(raw),
   probeCustomProvider: EndpointExperimentalConfigProbeCustomProvider(raw),
   testSavedCustomProvider: EndpointExperimentalConfigTestSavedCustomProvider(raw),

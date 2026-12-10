@@ -1,3 +1,4 @@
+import path from "node:path"
 import { Config } from "@opencode/core/config"
 import { Credential } from "@opencode/core/credential"
 import { Generate } from "@opencode/core/generate"
@@ -29,13 +30,39 @@ export const ConfigHandler = HttpApiBuilder.group(Api, "server.config", (handler
     const base = locations.get(Location.Ref.make({ directory: AbsolutePath.make(global.config) }))
 
     return handlers
+      .handle("config.skillFolders", () =>
+        Config.Service.use((config) =>
+          config.skillFolders ? config.skillFolders() : Effect.die(new Error("Skill folders unavailable")),
+        ).pipe(
+          Effect.provide(base),
+          Effect.mapError(() => new InvalidRequestError({ message: "Could not read skill folders." })),
+        ),
+      )
       .handle("config.get", () => Config.Service.use((config) => config.entries()))
       .handle(
         "config.update",
         Effect.fn(function* (ctx) {
+          const { shell, customProvider: provider, skillFolder } = ctx.payload
+          if (skillFolder) {
+            if (provider || shell !== undefined || !path.isAbsolute(skillFolder.path))
+              return yield* new InvalidRequestError({
+                field: "skillFolder",
+                message: "Choose an absolute folder on this server.",
+              })
+            if (skillFolder.action === "add" && !(yield* fs.isDir(skillFolder.path)))
+              return yield* new InvalidRequestError({
+                field: "skillFolder",
+                message: "The selected directory does not exist.",
+              })
+            return yield* Config.Service.use((shared) =>
+              shared.update ? shared.update({ skillFolder }) : Effect.die(new Error("Config updates are unavailable")),
+            ).pipe(
+              Effect.provide(base),
+              Effect.mapError(() => new InvalidRequestError({ message: "Could not update shared skill folders." })),
+            )
+          }
           const config = yield* Config.Service
           if (!config.update) return yield* Effect.die(new Error("Config updates are unavailable"))
-          const { shell, customProvider: provider } = ctx.payload
           if (!provider && shell !== undefined) return yield* config.update({ shell }).pipe(Effect.orDie)
           if (!provider || shell !== undefined)
             return yield* new InvalidRequestError({ message: "Update either the shell or a custom provider." })

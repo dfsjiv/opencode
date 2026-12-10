@@ -43,7 +43,19 @@ export const ConfigGroup = HttpApiGroup.make("server.config")
       OpenApi.annotations({
         identifier: "experimental.config.update",
         summary: "Update global configuration",
-        description: "Update the global shell or add an OpenAI-compatible provider to the global configuration.",
+        description: "Update the global shell, custom providers, or shared skill folders.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.get("config.skillFolders", "/api/experimental/config/skill-folders", {
+      success: Schema.Array(Schema.String),
+      error: InvalidRequestError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "experimental.config.skillFolders",
+        summary: "List shared skill folders",
+        description: "Return absolute skill directories configured in the server's user configuration files.",
       }),
     ),
   )

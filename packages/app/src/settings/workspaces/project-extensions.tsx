@@ -14,6 +14,7 @@ import {
   type JSX,
   untrack,
 } from "solid-js"
+import { SkillFolders } from "@/settings/skill-folders"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useMcpController } from "@/providers/connect/mcp"
 import { mcpRowView } from "@/providers/connect/mcp-machine"
@@ -504,6 +505,7 @@ export const ProjectSettingsExtensions: Component<{
           </Tabs.Content>
 
           <Tabs.Content value="skills">
+            <SkillFolders />
             <div class="project-settings-extension-section">
               <ProjectSectionHeader
                 kind="skills"

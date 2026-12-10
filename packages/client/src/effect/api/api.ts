@@ -2912,11 +2912,18 @@ export type ExperimentalConfigUpdateInput = {
         readonly edit?: boolean | undefined
       }
     | undefined
+  readonly skillFolder?: { readonly action: "add" | "remove"; readonly path: string } | undefined
 }
 export type ExperimentalConfigUpdateOutput = void
 export type ExperimentalConfigUpdateOperation<E = never> = (
   input?: ExperimentalConfigUpdateInput,
 ) => Effect.Effect<ExperimentalConfigUpdateOutput, E>
+
+export type ExperimentalConfigSkillFoldersOutput = ReadonlyArray<string>
+export type ExperimentalConfigSkillFoldersOperation<E = never> = () => Effect.Effect<
+  ExperimentalConfigSkillFoldersOutput,
+  E
+>
 
 export type ExperimentalConfigCustomProvidersOutput = ReadonlyArray<Config.CustomProviderProfile>
 export type ExperimentalConfigCustomProvidersOperation<E = never> = () => Effect.Effect<
@@ -3000,6 +3007,7 @@ export type ExperimentalConfigVerificationManifestOperation<E = never> = (
 
 export interface ExperimentalConfigApi<E = never> {
   readonly update: ExperimentalConfigUpdateOperation<E>
+  readonly skillFolders: ExperimentalConfigSkillFoldersOperation<E>
   readonly customProviders: ExperimentalConfigCustomProvidersOperation<E>
   readonly probeCustomProvider: ExperimentalConfigProbeCustomProviderOperation<E>
   readonly testSavedCustomProvider: ExperimentalConfigTestSavedCustomProviderOperation<E>

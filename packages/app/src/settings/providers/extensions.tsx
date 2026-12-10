@@ -17,6 +17,7 @@ import { Button } from "@opencode/ui/button"
 import { Switch } from "@opencode/ui/switch"
 import { Tabs } from "@opencode/ui/tabs"
 import { TruncatedText } from "@opencode/ui/truncated-text"
+import { SkillFolders } from "@/settings/skill-folders"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useData } from "@/runtime/server/current"
 import { useServerSDK } from "@/runtime/server/client"
@@ -379,6 +380,7 @@ export const SettingsExtensions: Component<{
           </Tabs.Content>
 
           <Tabs.Content value="skills">
+            <SkillFolders />
             <div class="settings-section">
               <div class="flex items-center justify-between">
                 <span class="settings-extension-heading text-13-medium">

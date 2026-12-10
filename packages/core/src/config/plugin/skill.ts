@@ -26,10 +26,7 @@ export const Plugin = define({
     const global = yield* Global.Service
     const location = yield* Location.Service
     const watcher = yield* Watcher.Service
-    const loaded: { entries: Entry[]; skills: Skill.Info[] } = {
-      entries: yield* config.entries(),
-      skills: [],
-    }
+    let loaded: Skill.Info[] = []
     const watches = yield* FiberMap.make<string>()
     const changes = yield* PubSub.sliding<string>(1)
     const lock = Semaphore.makeUnsafe(1)
@@ -77,14 +74,14 @@ export const Plugin = define({
       return [target]
     })
 
-    const sources = () => {
+    const sources = (entries: Entry[]) => {
       const result: Source[] = []
       const add = (source: Source) => {
         if (result.some((item) => Skill.Source.equals(item, source))) return
         result.push(source)
       }
-      const directories = loaded.entries.flatMap((entry) => (entry.type === "directory" ? [entry.path] : []))
-      const items = loaded.entries.flatMap((entry) => (entry.type === "document" ? (entry.info.skills ?? []) : []))
+      const directories = entries.flatMap((entry) => (entry.type === "directory" ? [entry.path] : []))
+      const items = entries.flatMap((entry) => (entry.type === "document" ? (entry.info.skills ?? []) : []))
       for (const directory of directories) {
         add(Skill.DirectorySource.make({ type: "directory", path: AbsolutePath.make(path.join(directory, "skill")) }))
         add(Skill.DirectorySource.make({ type: "directory", path: AbsolutePath.make(path.join(directory, "skills")) }))
@@ -150,16 +147,16 @@ export const Plugin = define({
       function* (file?: string) {
         yield* FiberMap.clear(watches)
         const skills = new Map<Skill.ID, Skill.Info>()
-        const current = sources()
+        const current = sources(yield* config.entries())
         for (const source of current) {
           for (const skill of yield* load(source)) skills.set(skill.id, skill)
         }
-        loaded.skills = Array.from(skills.values())
+        loaded = Array.from(skills.values())
         if (file) {
           yield* Effect.logInfo("skills rescanned", {
             file,
             sources: current.map(Skill.Source.key),
-            skills: loaded.skills.map((skill) => skill.id),
+            skills: loaded.map((skill) => skill.id),
           })
         }
       },
@@ -174,19 +171,14 @@ export const Plugin = define({
       Stream.runForEach((file) => refresh(file).pipe(Effect.andThen(ctx.skill.reload()))),
       Effect.forkScoped({ startImmediately: true }),
     )
-    yield* refresh()
-    yield* ctx.skill.transform((editor) => {
-      for (const skill of loaded.skills) editor.add(skill)
-    })
+    // Subscribe before the initial scan so a folder added while the location starts is picked up.
     yield* ctx.event.subscribe({ types: ["config.updated"] }).pipe(
-      Stream.runForEach(() =>
-        config.entries().pipe(
-          Effect.tap((entries) => Effect.sync(() => (loaded.entries = entries))),
-          Effect.andThen(refresh()),
-          Effect.andThen(ctx.skill.reload()),
-        ),
-      ),
+      Stream.runForEach(() => refresh().pipe(Effect.andThen(ctx.skill.reload()))),
       Effect.forkScoped({ startImmediately: true }),
     )
+    yield* refresh()
+    yield* ctx.skill.transform((editor) => {
+      for (const skill of loaded) editor.add(skill)
+    })
   }),
 })

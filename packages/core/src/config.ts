@@ -17,6 +17,7 @@ import {
 } from "@opencode/schema/config"
 import { openAICompatibleBaseURL } from "@opencode/util/openai-compatible-url"
 import { customProviderProfile, globalProviderDocument, updateCustomProvider } from "./config/custom-provider.js"
+import { configuredFolders, editSkillFolders, sameFolder } from "./config/skill-folders.js"
 import { App } from "./app.js"
 import { Credential } from "./credential.js"
 import { FlagResolve } from "./flag/resolve.js"
@@ -59,6 +60,7 @@ export interface Interface {
   readonly changes: () => Stream.Stream<Watcher.Update>
   /** Updates supported global config fields while preserving unrelated JSONC content. */
   readonly update?: (patch: Patch) => Effect.Effect<void, FSUtil.Error>
+  readonly skillFolders?: () => Effect.Effect<readonly string[], FSUtil.Error>
   readonly customProviders?: () => Effect.Effect<readonly CustomProviderProfile[], FSUtil.Error>
   /**
    * Replaces, or clears with `undefined`, the document an integration connection contributes. It loads right after
@@ -555,6 +557,27 @@ export const layer = (options?: Options) =>
         function* (patch: Patch) {
           const custom = patch.customProvider
           const documents = yield* globalDocuments
+          if (patch.skillFolder) {
+            const change = patch.skillFolder
+            const edits = yield* Effect.try({
+              try: () => {
+                if (change.action === "add") {
+                  if (documents.some((doc) => configuredFolders(doc.text).some((dir) => sameFolder(dir, change.path))))
+                    return []
+                  const doc = documents.at(-1) ?? { path: path.join(globalDirectory, "opencode.jsonc"), text: "{}\n" }
+                  return [{ path: doc.path, text: editSkillFolders(doc.text, change) }]
+                }
+                return documents.flatMap((doc) => {
+                  const text = editSkillFolders(doc.text, change)
+                  return text === doc.text ? [] : [{ path: doc.path, text }]
+                })
+              },
+              catch: (cause) => new FSUtil.FileSystemError({ method: "config.skillFolders", cause }),
+            })
+            for (const edit of edits) yield* fs.writeWithDirs(edit.path, edit.text)
+            if (edits.length) yield* bus.publish(Event.Updated, {}, { global: true })
+            return
+          }
           const document =
             (custom && documents.findLast((item) => item.definitions.has(custom.id))) ||
             documents.at(-1) ||
@@ -635,6 +658,20 @@ export const layer = (options?: Options) =>
         changes: () => Stream.fromPubSub(updates),
         update,
         customProviders,
+        skillFolders: () =>
+          updateLock.withPermit(
+            globalDocuments.pipe(
+              Effect.flatMap((docs) =>
+                Effect.try({
+                  try: () => {
+                    const dirs = docs.flatMap((doc) => configuredFolders(doc.text))
+                    return dirs.filter((dir, i) => dirs.findIndex((other) => sameFolder(other, dir)) === i)
+                  },
+                  catch: (cause) => new FSUtil.FileSystemError({ method: "config.skillFolders", cause }),
+                }),
+              ),
+            ),
+          ),
         integration: Effect.fn("Config.integration")(function* (integrationID, document) {
           if (isDeepStrictEqual(integrations.get(integrationID), document)) return
           integrations.delete(integrationID)

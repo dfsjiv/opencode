@@ -137,6 +137,7 @@ const CustomProvider = Schema.Struct({
 export const Patch = Schema.Struct({
   shell: Schema.NullOr(Schema.String).pipe(optional),
   customProvider: CustomProvider.pipe(optional),
+  skillFolder: Schema.Struct({ action: Schema.Literals(["add", "remove"]), path: Schema.NonEmptyString }).pipe(optional),
 }).annotate({ identifier: "Config.Patch" })
 export interface Patch extends Schema.Schema.Type<typeof Patch> {}
 
