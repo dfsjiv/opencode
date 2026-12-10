@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url"
 import { defineConfig } from "electron-vite"
 import type { Plugin } from "vite"
 import { pickerPlugin } from "./script/picker"
@@ -102,9 +103,6 @@ export default defineConfig(({ command }) => {
       },
     },
     renderer: {
-      experimental: {
-        bundledDev: true,
-      },
       define: {
         "import.meta.env.OPENCODE_VERSION": JSON.stringify(process.env.OPENCODE_VERSION),
         "import.meta.env.VITE_OPENCODE_CHANNEL": JSON.stringify(channel),
@@ -120,7 +118,7 @@ export default defineConfig(({ command }) => {
         sourcemap: true,
         rolldownOptions: {
           input: {
-            main: "src/renderer/index.html",
+            main: fileURLToPath(new URL("./src/renderer/index.html", import.meta.url)),
           },
           output: {
             codeSplitting: {

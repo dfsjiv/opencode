@@ -13,6 +13,7 @@ import {
   type FileIconSymbolState,
 } from "./file-icon-machine"
 import { chooseIconName } from "./file-icons/choose-icon-name"
+import { fallbackFileIcons, fileIconLoader } from "./file-icons/sources"
 import type { IconName } from "./file-icons/types"
 
 export type FileIconProps = JSX.GSVGAttributes<SVGSVGElement> & {
@@ -69,8 +70,6 @@ type SymbolEntry = {
 
 const symbols = new Map<IconName, SymbolEntry>()
 
-let sources: Partial<Record<IconName, () => Promise<string>>> | undefined
-
 function symbol(name: IconName) {
   const existing = symbols.get(name)
 
@@ -101,21 +100,7 @@ function runSymbolEffect(name: IconName, entry: SymbolEntry, effect: FileIconSym
 
   if (effect.type === "cancel-timeout") return clearTimeout(entry.timer)
 
-  // The fallbacks are bundled, so they never load lazily.
-  sources ??= Object.fromEntries(
-    Object.entries(
-      import.meta.glob<string>(
-        [
-          "../assets/icons/file-types/*.svg",
-          "!../assets/icons/file-types/document.svg",
-          "!../assets/icons/file-types/folder.svg",
-          "!../assets/icons/file-types/folder-open.svg",
-        ],
-        { query: "?raw", import: "default" },
-      ),
-    ).map(([path, load]) => [toIconName(path), load]),
-  )
-  const load = sources[name]
+  const load = fileIconLoader(name)
 
   if (!load) return dispatchSymbol(name, { type: "load.failed" })
   // A dynamic import has no timeout of its own and can stall on a slow or dropped connection.
@@ -124,15 +109,6 @@ function runSymbolEffect(name: IconName, entry: SymbolEntry, effect: FileIconSym
     (svg) => dispatchSymbol(name, { type: "load.succeeded", svg }),
     () => dispatchSymbol(name, { type: "load.failed" }),
   )
-}
-
-// Mirrors the file name to icon name rule of the spritesheet generator that writes `file-icons/types.ts`.
-function toIconName(path: string) {
-  return path
-    .slice(path.lastIndexOf("/") + 1, -".svg".length)
-    .split("-")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join("")
 }
 
 function insertSymbol(name: string, text: string) {
@@ -171,16 +147,7 @@ function sprite() {
   svg.style.overflow = "hidden"
   document.body.insertBefore(svg, document.body.firstChild)
   // The fallbacks ship with the component, so an icon whose own symbol fails to load always has one to show.
-  Object.entries(
-    import.meta.glob<string>(
-      [
-        "../assets/icons/file-types/document.svg",
-        "../assets/icons/file-types/folder.svg",
-        "../assets/icons/file-types/folder-open.svg",
-      ],
-      { query: "?raw", import: "default", eager: true },
-    ),
-  ).forEach(([path, text]) => insertSymbol(toIconName(path), text))
+  fallbackFileIcons().forEach(([name, text]) => insertSymbol(name, text))
 
   return svg
 }
