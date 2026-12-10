@@ -4,17 +4,63 @@ import { afterAll, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { HttpServer, HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createServer } from "node:http"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { existsSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { brotliCompressSync } from "node:zlib"
 import { WebUi } from "../src/services/web-ui"
 import { it } from "../../core/test/lib/effect"
+import { withEnv } from "../../core/test/fixture/env"
 
 const root = await mkdtemp(path.join(tmpdir(), "opencode-web-ui-"))
 afterAll(() => rm(root, { recursive: true, force: true }))
 
 describe("web UI", () => {
+  test("builds the source pairing UI on first browser access, retries failures, and shares the result", async () => {
+    const app = path.join(root, "app")
+    const attempts = path.join(app, "attempts")
+    await mkdir(app)
+    await writeFile(path.join(app, "package.json"), JSON.stringify({ scripts: { build: "bun build-fixture.ts" } }))
+    await writeFile(path.join(app, "build-fixture.ts"), `
+      import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs"
+      appendFileSync("attempts", ".")
+      if (!existsSync("ready")) process.exit(1)
+      mkdirSync("dist/_assets", { recursive: true })
+      writeFileSync("dist/index.html", '<script src="/_assets/pair.js"></script>')
+      writeFileSync("dist/_assets/pair.js", "pair()")
+    `)
+    await Effect.runPromise(
+      withEnv({ OPENCODE_DESKTOP_CLI_DEV: path.join(root, "cli"), OPENCODE_DESKTOP_SKIP_WEB_UI: undefined }, () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const transform = yield* WebUi.handler()
+            const http = yield* NodeHttpServer.make(createServer, { host: "127.0.0.1", port: 0 })
+            yield* http.serve(transform(Effect.succeed(HttpServerResponse.empty({ status: 204 }))))
+            const origin = HttpServer.formatAddress(http.address)
+            const get = (pathname: string) => fetch(new URL(pathname, origin))
+            yield* Effect.promise(async () => {
+              expect((await get("/api/info")).status).toBe(204)
+              expect(existsSync(attempts)).toBe(false)
+              const failed = await get("/")
+              expect(failed.status).toBe(500)
+              await failed.arrayBuffer()
+              expect(await readFile(attempts, "utf8")).toBe(".")
+              await writeFile(path.join(app, "ready"), "")
+              const [page, script] = await Promise.all([get("/"), get("/_assets/pair.js")])
+              expect(await page.text()).toContain("/_assets/pair.js")
+              expect(await script.text()).toBe("pair()")
+              expect(script.headers.get("content-type")).toContain("javascript")
+              const next = await get("/_assets/pair.js")
+              expect(await next.text()).toBe("pair()")
+              expect(await readFile(attempts, "utf8")).toBe("..")
+            })
+          }),
+        ),
+      ).pipe(Effect.provide(NodeFileSystem.layer)),
+    )
+  })
+
   it.live("serves the web shell and assets before server authentication", () =>
     Effect.gen(function* () {
       const transform = yield* WebUi.handler({

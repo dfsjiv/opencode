@@ -1,5 +1,7 @@
-import { Effect, FileSystem, Option } from "effect"
-import { readFileSync } from "node:fs"
+import { Effect, Option } from "effect"
+import { spawn } from "node:child_process"
+import { readFileSync, statSync } from "node:fs"
+import { readdir } from "node:fs/promises"
 import path from "node:path"
 import { brotliDecompressSync } from "node:zlib"
 import { AppArchive } from "./app-archive"
@@ -24,24 +26,43 @@ export const load = Effect.fn("cli.app-assets.load")(function* () {
 })
 
 const sourceAssets = Effect.fnUntraced(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const root = path.resolve(import.meta.dirname, "../../app/dist")
-  const files = yield* fs.readDirectory(root, { recursive: true })
-  const assets = Object.fromEntries(
-    (yield* Effect.forEach(
-      files.filter((file) => !file.endsWith(".map")),
-      Effect.fnUntraced(function* (file) {
-        const target = path.join(root, file)
-        if ((yield* fs.stat(target)).type === "Directory") return
-        return [file, target] as const
-      }),
-      { concurrency: "unbounded" },
-    )).filter((asset) => asset !== undefined),
-  )
+  const cli = process.env.OPENCODE_DESKTOP_CLI_DEV
+  const app = cli ? path.resolve(cli, "../app") : path.resolve(import.meta.dirname, "../../app")
+  // The desktop renderer uses Vite directly. Only a browser visiting the source server needs this build.
+  if (cli && process.env.OPENCODE_DESKTOP_SKIP_WEB_UI !== "1") {
+    yield* Effect.tryPromise((signal) => buildWebUi(app, signal))
+  }
+  const root = path.join(app, "dist")
+  const files = yield* Effect.tryPromise(() => readdir(root, { recursive: true, withFileTypes: true }))
+  const assets: Record<string, string> = Object.create(null)
+  for (const file of files) {
+    if (file.isDirectory() || file.name.endsWith(".map")) continue
+    const target = path.join(file.parentPath, file.name)
+    if (file.isSymbolicLink() && !statSync(target).isFile()) continue
+    assets[path.relative(root, target).split(path.sep).join("/")] = target
+  }
+  if (!assets["index.html"]) return yield* Effect.fail(new Error("Web UI assets are missing index.html"))
   return lazy(assets, (key) => readFileSync(assets[key]!))
 })
 
-function lazy(assets: Readonly<Record<string, unknown>>, load: (key: string) => Uint8Array): AssetMap {
+function buildWebUi(cwd: string, signal: AbortSignal) {
+  const uploadMaps = process.env.SENTRY_AUTH_TOKEN && process.env.SENTRY_ORG && process.env.SENTRY_PROJECT
+  return new Promise<void>((resolve, reject) => {
+    const build = spawn("bun", ["run", "build", ...(uploadMaps ? [] : ["--sourcemap", "false"])], {
+      cwd,
+      env: { ...process.env, VITE_OPENCODE_SERVER_MODE: "origin" },
+      signal,
+      stdio: ["ignore", "ignore", "inherit"],
+      windowsHide: true,
+    })
+    build.once("error", reject)
+    build.once("close", (code) =>
+      code === 0 ? resolve() : reject(new Error(`Pairing web UI build exited with code ${code}`)),
+    )
+  })
+}
+
+function lazy(assets: Readonly<Record<string, unknown>>, load: (key: string) => Buffer): AssetMap {
   // Immutable browser caching makes retaining decompressed copies in the server unnecessary.
   return new Proxy(
     {},
@@ -49,7 +70,7 @@ function lazy(assets: Readonly<Record<string, unknown>>, load: (key: string) => 
       get: (_, key) => {
         if (typeof key !== "string" || assets[key] === undefined) return
         const body = load(key)
-        return isText(key) ? Buffer.from(body).toString() : body
+        return isText(key) ? body.toString("utf8") : body
       },
     },
   )

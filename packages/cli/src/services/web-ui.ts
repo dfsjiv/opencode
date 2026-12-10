@@ -1,5 +1,5 @@
 import { FSUtil } from "@opencode/util/fs-util"
-import { Effect, FileSystem } from "effect"
+import { Duration, Effect, Exit } from "effect"
 import { HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createHash } from "node:crypto"
 import { load, type AssetMap, type BrotliMap } from "../app-assets"
@@ -8,10 +8,9 @@ export const handler = Effect.fn("cli.web-ui.handler")(function* (options?: {
   readonly assets?: AssetMap
   readonly brotli?: BrotliMap
 }) {
-  const fileSystem = yield* FileSystem.FileSystem
   const assets = options?.assets
     ? Effect.succeed({ files: options.assets, brotli: options.brotli })
-    : yield* Effect.cached(load().pipe(Effect.provideService(FileSystem.FileSystem, fileSystem)))
+    : yield* Effect.cachedWithTTL(load(), (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero))
   return <E, R>(api: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest

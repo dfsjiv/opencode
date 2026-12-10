@@ -12,11 +12,11 @@ import {
   readlinkSync,
   rmSync,
 } from "node:fs"
-import { constants, homedir, hostname, setPriority, tmpdir } from "node:os"
+import { homedir, hostname, tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { prepareDevElectron } from "./dev-electron"
-import { downloadCliToResources, windowsify } from "./utils"
+import { downloadCliToResources, resolveChannel, windowsify } from "./utils"
 
 type ServerSource = { type: "build" } | { type: "download"; version: string }
 
@@ -37,9 +37,12 @@ async function main() {
 }
 
 async function prepareDesktop() {
-  const channel = process.env.OPENCODE_CHANNEL ?? "dev"
+  const channel = resolveChannel()
   const stamp = join("resources", "icons", ".channel")
-  const iconsReady = existsSync(stamp) && readFileSync(stamp, "utf8").trim() === channel
+  const iconsReady =
+    existsSync(stamp) &&
+    readFileSync(stamp, "utf8").trim() === channel &&
+    ["icon.ico", "icon.png", "dock.png"].every((name) => existsSync(join("resources", "icons", name)))
 
   const tasks = [$`bun run install-electron`]
 
@@ -81,38 +84,11 @@ async function prepareServer(source: ServerSource) {
   if (source.type === "download")
     return downloadCliToResources(source.version, windowsify("resources/opencode-cli-dev"))
 
-  if (process.env.OPENCODE_DESKTOP_SKIP_WEB_UI !== "1") buildWebUi()
   process.env.OPENCODE_DESKTOP_CLI_DEV = join(import.meta.dirname, "../../cli")
 
   if (process.platform !== "win32") return
   process.env.OPENCODE_DESKTOP_WSL_CLI_BUILD = join(import.meta.dirname, "../../cli/script/build.ts")
   process.env.OPENCODE_DESKTOP_WSL_CLI_OUTPUT = join(import.meta.dirname, "../resources/opencode-cli-wsl")
-}
-
-// The source CLI serves packages/app/dist only to paired devices, and nothing on the way to the
-// desktop window reads it, so it builds alongside startup instead of before it. Idle priority also
-// lowers its disk and memory priority on Windows; below-normal still delayed the window by seconds.
-function buildWebUi() {
-  const started = performance.now()
-
-  // Source checkouts serve the pairing UI without its maps. Keep them for configured Sentry uploads.
-  const uploadMaps = process.env.SENTRY_AUTH_TOKEN && process.env.SENTRY_ORG && process.env.SENTRY_PROJECT
-
-  const build = Bun.spawn(uploadMaps ? ["bun", "run", "build"] : ["bun", "run", "build", "--sourcemap", "false"], {
-    cwd: join(import.meta.dirname, "../../app"),
-    env: { ...process.env, VITE_OPENCODE_SERVER_MODE: "origin" },
-    stdio: ["ignore", "ignore", "ignore"],
-  })
-
-  setPriority(build.pid, constants.priority.PRIORITY_LOW)
-  build.unref()
-  void build.exited.then((code) =>
-    console.log(
-      code === 0
-        ? `Built the pairing web UI in ${((performance.now() - started) / 1000).toFixed(1)} s`
-        : `Pairing web UI build failed with code ${code}; run 'bun run --cwd packages/app build' to see why`,
-    ),
-  )
 }
 
 function defaultDevUserData() {
