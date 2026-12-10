@@ -1,5 +1,5 @@
 import { describe, expect, jest, test } from "bun:test"
-import { batch, createComponent, createRoot, createSignal, onCleanup, type Accessor } from "solid-js"
+import { batch, createComponent, createRoot, createSignal, getOwner, onCleanup, type Accessor } from "solid-js"
 import { Schema } from "effect"
 import {
   createKeyed,
@@ -429,6 +429,39 @@ describe("plugin primitives", () => {
       reopened: [],
       older: row.kept,
     })
+  })
+
+  test("session changes wake only the active plugin after asynchronous store preparation and reload", async () => {
+    const [listed, setListed] = createSignal<readonly SessionRef[]>([])
+    const list = jest.fn(listed)
+    const activate = async () => {
+      const root = createRoot((dispose) => ({ owner: getOwner(), dispose }))
+      // Renderer entry loading finishes on a promise turn, outside the instance root.
+      await Promise.resolve()
+      const store = createSessionStore({
+        owner: root.owner,
+        sessions: { list, current: () => undefined },
+        open: () => {
+          throw new Error("No session was opened")
+        },
+      })
+
+      return () => {
+        store.dispose()
+        root.dispose()
+      }
+    }
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const deactivate = await activate()
+      list.mockClear()
+      setListed([])
+      expect(list).toHaveBeenCalledTimes(1)
+      deactivate()
+      list.mockClear()
+      setListed([])
+      expect(list).toHaveBeenCalledTimes(0)
+    }
   })
 
   test("a session store follows the host's live ref for its key, not the object it first opened with", () => {
