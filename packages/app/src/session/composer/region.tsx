@@ -43,6 +43,7 @@ import { SessionGoLimitTray } from "./go-limit-tray"
 import { SessionFreeLimitPanel, useFreeLimit } from "./free-limit-panel"
 import { SessionActivityChips, type SessionActivityItem } from "./activity-chips"
 import { SessionComposerLane, useComposerLaneAlignment } from "./composer-lane"
+import { SkillFolderPill } from "./skill-folder-pill"
 import { SessionVerification } from "./verification"
 import { SessionTodoPill } from "./todo-pill"
 import { sessionTodos, todoFinished } from "./todos"
@@ -666,6 +667,9 @@ export function ActiveSessionComposerRegion(props: {
                   onReview={props.onReview}
                 />
               )}
+            </Show>
+            <Show when={props.session.data.info()?.location.directory}>
+              <SkillFolderPill />
             </Show>
           </SessionComposerLane>
           <SessionQueuePanel queue={props.model.queue} hidden={props.model.region.state.blocked()} />

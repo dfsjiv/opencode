@@ -5,14 +5,12 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { useServerSDK } from "@/runtime/server/client"
 import { formatServerError } from "@/runtime/server/errors"
 import { showToast } from "@/shell/notifications/toast"
-import { useDirectoryPicker } from "@/workspaces/selection/picker"
 import { createExtensionLoad, ExtensionLoadFailed } from "./extension-load"
 import { SettingsList } from "./list"
 
 export function SkillFolders() {
   const sdk = useServerSDK()
   const language = useLanguage()
-  const pick = useDirectoryPicker()
   const folders = createExtensionLoad({
     key: () => sdk.scope,
     task: (_, signal) => sdk.api.experimental.config.skillFolders({ signal }),
@@ -22,9 +20,8 @@ export function SkillFolders() {
     const view = folders.view()
     return view.status === "ready" ? view.value : []
   })
-  const save = useMutation(() => ({
-    mutationFn: (skillFolder: { action: "add" | "remove"; path: string }) =>
-      sdk.api.experimental.config.update({ skillFolder }),
+  const remove = useMutation(() => ({
+    mutationFn: (path: string) => sdk.api.experimental.config.update({ skillFolder: { action: "remove", path } }),
     onSuccess: () => folders.invalidate(),
     onError: (error) =>
       showToast({
@@ -33,25 +30,10 @@ export function SkillFolders() {
         description: formatServerError(error, language.t),
       }),
   }))
-  const add = () =>
-    pick({
-      server: sdk.server,
-      title: language.t("settings.skillFolders.add"),
-      stacked: true,
-      onSelect: (picked) => {
-        const path = Array.isArray(picked) ? picked[0] : picked
-        if (path) save.mutate({ action: "add", path })
-      },
-    })
 
   return (
     <section class="settings-section">
-      <div class="flex items-center justify-between gap-2">
-        <span class="settings-extension-heading text-13-medium">{language.t("settings.skillFolders.title")}</span>
-        <Button size="small" variant="ghost-muted" icon="plus" disabled={save.isPending} onClick={add}>
-          {language.t("settings.skillFolders.add")}
-        </Button>
-      </div>
+      <span class="settings-extension-heading text-13-medium">{language.t("settings.skillFolders.title")}</span>
       <p class="text-13-regular text-v2-text-text-muted">{language.t("settings.skillFolders.description")}</p>
       <Show when={paths().length > 0}>
         <SettingsList variant="catalog">
@@ -64,9 +46,9 @@ export function SkillFolders() {
                 <Button
                   size="small"
                   variant="ghost-muted"
-                  disabled={save.isPending}
+                  disabled={remove.isPending}
                   aria-label={language.t("settings.skillFolders.removePath", { path })}
-                  onClick={() => save.mutate({ action: "remove", path })}
+                  onClick={() => remove.mutate(path)}
                 >
                   {language.t("settings.skillFolders.remove")}
                 </Button>

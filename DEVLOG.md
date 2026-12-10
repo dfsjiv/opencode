@@ -165,3 +165,8 @@
 - Type checks passed in `packages/app`, `packages/core`, and `packages/server`.
 - In an isolated Electron development session, two concurrent API requests registered the same folder once. Both Git worktrees retained their existing skills, discovered the shared skill, and picked up an edit to its `SKILL.md`.
 - After restarting the desktop app and its server, the registration persisted and the edited skill could still be loaded. Removing the folder from the desktop Skills tab removed the skill from both worktrees. The project's own skill and the shared file on disk were both preserved.
+
+## 2026-12-11 — Select a skill folder from the session composer
+
+- The **Skills** button above the chat input opens the folder picker directly. Existing registrations remain available across projects on the same server. Settings → Extensions → Skills lists registered folders and lets users remove them.
+- An isolated Electron development run verified that cancelling the picker preserved the remote server's folder list and that selecting a folder registered it while keeping the session in its original project directory. The app type check passed.

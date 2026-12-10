@@ -1305,6 +1305,7 @@ export const dict = {
   "settings.extensions.manageConfig": "Manage in opencode.json",
   "settings.skillFolders.title": "Shared skill folders",
   "settings.skillFolders.description": "Skills from these folders are available alongside built-in and project skills in every project on this server.",
+  "session.skillFolder.added": "Skill folder added",
   "settings.skillFolders.add": "Add skill folder",
   "settings.skillFolders.remove": "Remove folder",
   "settings.skillFolders.removePath": "Remove {{path}} from shared skill folders",
