@@ -8,6 +8,7 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { projectSettingsKey, useSettings } from "@/settings/model"
 import { Persist, persisted, removePersisted } from "@/runtime/persistence/storage"
 import { Persistence } from "@/runtime/persistence/schema"
+import { showToast } from "./toast"
 import { playSoundById } from "@/shell/notifications/sound"
 import type { createNotificationCoordinator } from "@/shell/notifications/coordinator"
 import { ServerConnection } from "@/runtime/server/registry"
@@ -403,6 +404,14 @@ export function createServerNotificationState(input: {
   }
 
   const unsub = input.sdk.event.listen((event) => {
+    if (
+      event.type === "session.compaction.ended" &&
+      event.metadata?.continuation === "handoff" &&
+      sessionIDHasOpenTab(tabs.store, input.key, event.data.sessionID)
+    ) {
+      showToast({ title: language.t("notification.session.continued") })
+      return
+    }
     if (event.type === "session.deleted") {
       updateManual(event.data.sessionID, false)
 

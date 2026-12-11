@@ -3915,6 +3915,46 @@ describe("SessionRunnerLLM", () => {
     expect(yield* s.inbox).toEqual([])
   })
 
+  scenario("carries a local summary into a new provider session when the step limit rejects compaction", function* (s) {
+    yield* setupOverflowRecovery(s)
+    const limit = () =>
+      TestLLM.failAfter(providerRejected({ message: "This conversation has reached 105 model turns." }))
+    yield* s.llm.push(
+      limit(),
+      limit(),
+      TestLLM.text("Recovered", "text-recovered"),
+      TestLLM.text("Still here", "text-followup"),
+    )
+    yield* s.admit("Finish the current report")
+    yield* s.resume
+    expect(s.requests).toHaveLength(3)
+    const fresh = s.requests[2]?.headers?.["x-opencode-session-id"]
+    expect(fresh).toBeDefined()
+    expect(fresh).not.toBe(sessionID)
+    expect(s.requests[1]?.headers?.["x-opencode-session-id"]).toBe(sessionID)
+    expect(userTexts(s.requests[2]).join("\n")).toContain("Finish the current report")
+    expect(yield* s.context).toContainEqual(
+      expect.objectContaining({
+        type: "compaction",
+        status: "completed",
+        metadata: expect.objectContaining({ providerSessionID: fresh, continuation: "handoff" }),
+      }),
+    )
+    yield* s.admit("Another question")
+    yield* s.resume
+    expect(s.requests).toHaveLength(4)
+    expect(s.requests[3]?.headers?.["x-opencode-session-id"]).toBe(fresh)
+  })
+
+  scenario("surfaces a second step limit without starting an endless series of sessions", function* (s) {
+    const message = "This conversation has reached 105 model turns."
+    const reject = () => TestLLM.failAfter(providerRejected({ message }))
+    yield* s.llm.push(reject(), TestLLM.text("## Objective\nContinue", "text-summary"), reject())
+    expect((yield* s.runPrompt("Continue").pipe(Effect.flip)).message).toBe(message)
+    expect(s.requests).toHaveLength(3)
+    expect((yield* s.messages).filter((item) => item.type === "compaction")).toHaveLength(1)
+  })
+
   scenario("does not recover provider context overflow when automatic compaction is disabled", function* (s) {
     yield* setupOverflowRecovery(s)
     const compaction = yield* SessionCompaction.Service

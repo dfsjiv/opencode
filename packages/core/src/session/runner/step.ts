@@ -60,6 +60,7 @@ interface Input {
   ) => Effect.Effect<{ readonly retry: false } | SessionRunnerRetry.Decision>
   readonly recoverContinuation: boolean
   /** The runner owns compaction policy; the attempt invokes it only before durable output. */
+  readonly recoverStepLimit?: Effect.Effect<boolean>
   readonly recoverOverflow: Effect.Effect<boolean>
 }
 
@@ -194,6 +195,20 @@ export const make = Effect.gen(function* () {
           input.handoffPrepared?.() === true
         )
           return yield* Effect.interrupt
+
+        if (
+          !streamInterrupted &&
+          !publisher.record().outputStarted &&
+          !toolRuns.length &&
+          input.recoverStepLimit &&
+          streamFailure instanceof AIError &&
+          streamFailure.reason._tag === "InvalidRequest" &&
+          /conversation has reached \d+ model turns|当前会话模型已回复\s*\d+\s*轮[，,]\s*达到上限/i.test(
+            streamFailure.reason.message + "\n" + (streamFailure.reason.body ?? ""),
+          ) &&
+          (yield* restore(input.recoverStepLimit))
+        )
+          return Outcome.Compacted()
 
         if (
           !publisher.record().outputStarted &&

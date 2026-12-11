@@ -269,6 +269,7 @@ const layer = Layer.effect(
         const prepared = yield* context.request
           .primary({
             session: loaded.session,
+            providerSessionID: SessionCompaction.providerSessionID(loaded.messages),
             agent: loaded.agent.id,
             model: loaded.model,
             tools: loaded.tools,
@@ -316,6 +317,13 @@ const layer = Layer.effect(
               retry: proposed,
             }),
           recoverContinuation,
+          recoverStepLimit: Effect.suspend(() =>
+            recoverOverflow
+              ? compaction
+                  .compact({ reason: "step-limit", context: loaded, estimate })
+                  .pipe(Effect.map((result) => result.status === "completed"))
+              : Effect.succeed(false),
+          ),
           recoverOverflow: Effect.suspend(() =>
             recoverOverflow
               ? compaction

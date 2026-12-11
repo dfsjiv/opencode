@@ -408,6 +408,7 @@ export const dict = {
 
   "notification.permission.title": "需要权限",
   "notification.session.responseReady.title": "回复已就绪",
+  "notification.session.continued": "已带着本地摘要自动接入新会话，可在此继续。",
   "notification.session.error.title": "会话错误",
   "notification.session.error.fallbackDescription": "发生错误",
 

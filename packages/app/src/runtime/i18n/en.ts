@@ -658,6 +658,7 @@ export const dict = {
   "notification.elicitation.title": "Input requested",
 
   "notification.session.responseReady.title": "Response ready",
+  "notification.session.continued": "Continued in a new model session with a local summary.",
   "notification.session.error.title": "Session error",
   "notification.session.error.fallbackDescription": "An error occurred",
 

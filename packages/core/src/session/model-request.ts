@@ -80,6 +80,7 @@ export interface Prepared<Event = SessionRequest> {
 
 export interface Input {
   readonly session: SessionSchema.Info
+  readonly providerSessionID?: string
   readonly agent: Agent.ID
   readonly model: SessionRunnerModel.Resolved
   readonly tools?: Tool.Snapshot
@@ -318,11 +319,11 @@ export const layer = Layer.effect(
       const entries = Object.entries(shaped.options)
       const generation = Object.fromEntries(entries.filter(([k]) => GENERATION_KEYS.has(k))) as GenerationOptionsFields
       const providerOptions = Object.fromEntries(entries.filter(([k]) => !GENERATION_KEYS.has(k)))
-      const affinity = SessionAffinity.get(session)
+      const affinity = input.providerSessionID ?? SessionAffinity.get(session)
       const base = ai.request({
         model: model.model,
         headers: {
-          "x-opencode-session-id": session.id,
+          "x-opencode-session-id": input.providerSessionID ?? session.id,
           ...(session.parentID ? { "x-opencode-parent-session-id": session.parentID } : {}),
           "x-session-affinity": affinity,
           "X-Session-Id": affinity,

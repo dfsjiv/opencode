@@ -28,6 +28,7 @@ import { State } from "../state.js"
 import { Token } from "../util/token.js"
 import type { SessionContext } from "./context.js"
 import { SessionEvent } from "./event.js"
+import { SessionSchema } from "./schema.js"
 import { SessionHistory } from "./history.js"
 import type { SessionMessage } from "./message.js"
 import { SessionModelRequest } from "./model-request.js"
@@ -57,7 +58,11 @@ export type Estimate = { readonly measured: number; readonly estimated: number }
 
 export type Trigger =
   /** `overflow`: the provider just rejected this context as too long. `estimate` is `estimatePrompt(context)`. */
-  | { readonly reason: "auto" | "overflow"; readonly context: SessionContext.Loaded; readonly estimate?: Estimate }
+  | {
+      readonly reason: "auto" | "overflow" | "step-limit"
+      readonly context: SessionContext.Loaded
+      readonly estimate?: Estimate
+    }
   /** `inputID` is the `/compact` inbox item, whose message shows the outcome. */
   | { readonly reason: "manual"; readonly context: SessionContext.Loaded; readonly inputID: SessionMessage.ID }
 
@@ -301,14 +306,16 @@ export const layer = Layer.effect(
 
       // Only the user compacts when automatic compaction is off, overflow included.
       if (trigger.reason !== "manual" && !settings.auto) return { status: "skipped" }
+      const stepLimit = trigger.reason === "step-limit" || (trigger.reason === "auto" && nearStepLimit(context))
       if (
         trigger.reason === "auto" &&
+        !stepLimit &&
         !due(context, calculateCeiling(context.model.limit, settings.buffer), trigger.estimate)
       )
         return { status: "skipped" }
       const held = precomputed.get(context.session.id)
       precomputed.delete(context.session.id)
-      const native = context.model.compaction?.type === "native"
+      const native = !stepLimit && context.model.compaction?.type === "native"
       const model = yield* selectModel(context, settings.buffer, native)
       // The provider just rejected this context, so the estimate ran low; the first attempt already aims below it.
       const budget =
@@ -329,8 +336,11 @@ export const layer = Layer.effect(
           : summarize(selected, budget, settings.keep)
       return yield* compaction.pipe(
         Effect.matchEffect({
-          onSuccess: (result) => publish(selected, result),
-          onFailure: (failure) => publish(selected, failure),
+          onSuccess: (result) => publish(selected, result, stepLimit ? "compacted" : undefined),
+          onFailure: (failure) =>
+            stepLimit && failure.error.type !== "provider.content-filter"
+              ? publish(selected, { text: localHandoff(context.messages) }, "handoff")
+              : publish(selected, failure),
         }),
       )
     })
@@ -849,6 +859,7 @@ export const layer = Layer.effect(
       const base = transcript(context, messages)
       return requests.compaction({
         session: context.session,
+        providerSessionID: providerSessionID(context.messages),
         agent: context.agent.id,
         model: context.model,
         tools: context.tools,
@@ -898,6 +909,7 @@ export const layer = Layer.effect(
     const publish = Effect.fnUntraced(function* (
       trigger: Trigger,
       outcome: Result | Failure,
+      continuation?: "compacted" | "handoff",
     ): Effect.fn.Return<Outcome> {
       const context = trigger.context
       const sessionID = context.session.id
@@ -915,6 +927,7 @@ export const layer = Layer.effect(
         return { status: "failed", error: outcome.error }
       }
 
+      const wireID = continuation ? SessionSchema.ID.create() : providerSessionID(context.messages)
       yield* bus.publish(
         SessionEvent.Compaction.Ended,
         {
@@ -925,7 +938,11 @@ export const layer = Layer.effect(
           text: outcome.text,
           ...usage,
         },
-        { metadata: outcome.metadata },
+        {
+          metadata: wireID
+            ? { ...outcome.metadata, providerSessionID: wireID, ...(continuation && { continuation }) }
+            : outcome.metadata,
+        },
       )
       return { status: "completed" }
     })
@@ -978,6 +995,55 @@ const DURATION_UNITS = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000
 const cacheLifetime = (ttl: string | undefined) => {
   const match = ttl?.match(/^(\d+)(ms|s|m|h|d)$/)
   return match ? Number(match[1]) * DURATION_UNITS[match[2] as keyof typeof DURATION_UNITS] : CACHE_LIFETIME
+}
+
+// Reserve ten calls before the 105-call ceiling reported by the Responses gateway.
+const RESPONSE_STEP_THRESHOLD = 95
+const nearStepLimit = (context: SessionContext.Loaded) => {
+  if (context.model.model.route.protocol !== "open-responses" || context.messages.length < RESPONSE_STEP_THRESHOLD)
+    return false
+  let steps = 0
+  for (const message of context.messages) {
+    if (message.type === "assistant" && ++steps >= RESPONSE_STEP_THRESHOLD) return true
+  }
+  return false
+}
+
+/** A local extract is available even when the summary model cannot answer. Tool state is evidence, never a replay. */
+const localHandoff = (messages: ReadonlyArray<SessionMessage.Info>) => {
+  const previous = previousCompaction(messages)
+  const first = messages.find((message) => message.type === "user")
+  const latest = messages.findLast((message) => message.type === "user")
+  const recent = messages.slice(-12).flatMap((message) => {
+    if (message.type === "user" && message.id !== first?.id && message.id !== latest?.id)
+      return [`User: ${clip(message.text)}`]
+    if (message.type !== "assistant") return []
+    const parts = message.content.flatMap((part) =>
+      part.type === "text"
+        ? [part.text.slice(-700)]
+        : part.type === "tool"
+          ? [`Tool ${part.name}: ${part.state.status}`]
+          : [],
+    )
+    if (message.snapshot?.files?.length) parts.push(`Changed files: ${message.snapshot.files.slice(0, 20).join(", ")}`)
+    return parts.slice(-8).join("\n").slice(-1200)
+  })
+  return [
+    "Continue the unfinished request. Check recorded tool outcomes before taking further action.",
+    previous && clip(previous.summary),
+    previous && SessionRecentText.kept(previous).slice(-1400),
+    first && first.id !== latest?.id ? first.text.slice(0, 1400) : undefined,
+    recent.join("\n").slice(-5500),
+    latest && `Latest user request: ${clip(latest.text)}`,
+    latest?.files?.map((file) => `Attachment: ${file.name ?? file.mime}`).join("\n"),
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+}
+
+export const providerSessionID = (messages: ReadonlyArray<SessionMessage.Info>) => {
+  const id = previousCompaction(messages)?.metadata?.providerSessionID
+  return typeof id === "string" ? id : undefined
 }
 
 /** History loads from the latest completed compaction, so a previous one is always the first message. */

@@ -9,7 +9,7 @@ import {
   ToolDefinition,
   type LLMRequest,
 } from "@opencode/ai/effect"
-import { OpenAIChat } from "@opencode/ai/protocols"
+import { OpenAIChat, OpenAICompatibleResponses } from "@opencode/ai/protocols"
 import { Database } from "@opencode/core/database/database"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { llmClient } from "@opencode/core/effect/app-node-platform"
@@ -1024,6 +1024,26 @@ const precomputeHistory = () => {
   const due = [...near, anchor, textUser("Third question"), measured("Third answer", 182_000)]
   return { near: [...near, anchor], due, anchor }
 }
+
+it.effect("Responses compacts at 95 small steps and starts counting from the checkpoint", () =>
+  Effect.gen(function* () {
+    const session = yield* insertSession(Session.ID.create())
+    const context = loaded(session, [textUser("Keep going"), ...Array.from({ length: 95 }, () => measured("ok", 10))])
+    const responses = {
+      ...resolved,
+      model: LanguageModel.make({ id: model.id, provider: model.provider, route: OpenAICompatibleResponses.route }),
+    }
+    const compaction = yield* SessionCompaction.Service
+    const run = (messages: readonly SessionMessage.Info[]) =>
+      compaction.compact({ reason: "auto", context: { ...context, model: responses, messages } })
+    expect((yield* run(context.messages.slice(0, -1))).status).toBe("skipped")
+    expect((yield* compaction.compact({ reason: "auto", context })).status).toBe("skipped")
+    expect((yield* run(context.messages)).status).toBe("completed")
+    const history = yield* SessionHistory.load((yield* Database.Service).db, session.id, resolved.ref)
+    expect(SessionCompaction.providerSessionID(history)).toBeDefined()
+    expect((yield* run(history)).status).toBe("skipped")
+  }),
+)
 
 const summaryWindow = resolved.limit.context
 const summaryBuffer = summaryWindow / 8
