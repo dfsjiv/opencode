@@ -62,8 +62,7 @@ const make = Effect.fn("DesktopCli.resolve")(function* () {
   const cli = development
     ? {
         version,
-        // Bun's transpiler cache key includes the define table, and the dev version changes on every
-        // run. Reading it from the inherited environment keeps the define fixed and the cache warm.
+        // Keep Bun's define table stable across source revisions so the transpiler can reuse its cache.
         command: [
           "bun",
           "run",

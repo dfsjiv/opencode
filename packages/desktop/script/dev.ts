@@ -15,6 +15,7 @@ import {
 import { homedir, hostname, tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { sourceServiceVersion } from "./dev-service-version"
 import { prepareDevElectron } from "./dev-electron"
 import { downloadCliToResources, resolveChannel, windowsify } from "./utils"
 
@@ -24,9 +25,13 @@ type DevOptions = { server: ServerSource; electron: string[] }
 
 async function main() {
   process.env.OPENCODE_CHANNEL = "local"
-  process.env.OPENCODE_VERSION ??= `2.0.0-local-${Date.now()}`
   process.env.OPENCODE_DISABLE_CHANNEL_DB = "0"
   const options = selectOptions()
+  const profile = process.env.OPENCODE_DESKTOP_TEST_ROOT
+  process.env.OPENCODE_VERSION ??=
+    profile && options.server.type === "build"
+      ? await sourceServiceVersion(join(import.meta.dirname, "../../.."), profile)
+      : `2.0.0-local-${Date.now()}`
 
   if (options.server.type === "build") process.env.OPENCODE_DESKTOP_SERVER_CHANNEL = "local"
   process.env.OPENCODE_DESKTOP_ISOLATED_SERVER ??= "1"
