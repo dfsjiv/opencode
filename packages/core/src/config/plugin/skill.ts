@@ -28,20 +28,25 @@ export const Plugin = define({
     const watcher = yield* Watcher.Service
     let loaded: Skill.Info[] = []
     const watches = yield* FiberMap.make<string>()
+    // Only the serialized refresh accesses this set, including during the initial scan.
+    const wanted = new Set<string>()
     const changes = yield* PubSub.sliding<string>(1)
     const lock = Semaphore.makeUnsafe(1)
 
     const watch = Effect.fn("ConfigSkillPlugin.watch")(function* (directory: string, type: "file" | "directory") {
       const target = path.resolve(directory)
+      const key = `${type}:${target}`
+      if (yield* FiberMap.has(watches, key)) return key
       const updates = yield* watcher.subscribe(
         type === "directory" ? { path: target, type, ignore: SkillScan.ignore } : { path: target, type },
       )
       yield* FiberMap.run(
         watches,
-        `${type}:${target}`,
+        key,
         updates.pipe(Stream.runForEach((update) => PubSub.publish(changes, update.path).pipe(Effect.asVoid))),
-        { onlyIfMissing: true, startImmediately: true },
+        { startImmediately: true },
       )
+      return key
     })
 
     function firstMissing(target: string): Effect.Effect<string | undefined> {
@@ -56,21 +61,21 @@ export const Plugin = define({
       const target = path.resolve(directory)
       const resolved = yield* fs.realPath(directory).pipe(Effect.orElseSucceed(() => undefined))
       if (resolved) {
-        yield* watch(resolved, "directory")
-        if (resolved !== target) yield* watch(target, "file")
+        wanted.add(yield* watch(resolved, "directory"))
+        if (resolved !== target) wanted.add(yield* watch(target, "file"))
         return resolved === target ? [target] : [target, resolved]
       }
       const missing = yield* firstMissing(target)
-      if (missing) yield* watch(missing, "file")
+      const pending = missing && (yield* watch(missing, "file"))
       if (
         yield* fs.realPath(directory).pipe(
           Effect.as(true),
           Effect.orElseSucceed(() => false),
         )
       ) {
-        if (missing) yield* FiberMap.remove(watches, `file:${path.resolve(missing)}`)
         return yield* watchDirectory(directory)
       }
+      if (pending) wanted.add(pending)
       return [target]
     })
 
@@ -119,7 +124,7 @@ export const Plugin = define({
       for (const directory of directories) {
         for (const filepath of yield* SkillScan.scan(directory)) {
           const resolved = yield* fs.realPath(filepath).pipe(Effect.orElseSucceed(() => filepath))
-          if (!roots.some((root) => FSUtil.contains(root, resolved))) yield* watch(resolved, "file")
+          if (!roots.some((root) => FSUtil.contains(root, resolved))) wanted.add(yield* watch(resolved, "file"))
           const content = yield* fs.readFileStringSafe(filepath).pipe(Effect.orElseSucceed(() => undefined))
           if (!content) continue
           const parsed = SkillFile.parse(directory, filepath, content)
@@ -145,12 +150,16 @@ export const Plugin = define({
 
     const refresh = Effect.fn("ConfigSkillPlugin.refresh")(
       function* (file?: string) {
-        yield* FiberMap.clear(watches)
+        wanted.clear()
         const skills = new Map<Skill.ID, Skill.Info>()
         const current = sources(yield* config.entries())
         for (const source of current) {
           for (const skill of yield* load(source)) skills.set(skill.id, skill)
         }
+        for (const [key] of Array.from(watches)) {
+          if (!wanted.has(key)) yield* FiberMap.remove(watches, key)
+        }
+        wanted.clear()
         loaded = Array.from(skills.values())
         if (file) {
           yield* Effect.logInfo("skills rescanned", {

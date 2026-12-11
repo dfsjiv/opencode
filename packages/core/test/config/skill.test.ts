@@ -337,6 +337,31 @@ describe("ConfigSkillPlugin.Plugin", () => {
     ),
   )
 
+  it.live("reuses directory subscriptions across repeated skill edits", () =>
+    Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
+      Effect.flatMap((tmp) =>
+        Effect.gen(function* () {
+          const roots = Array.from({ length: 8 }, (_, index) => path.join(tmp.path, String(index)))
+          yield* Effect.promise(async () => {
+            await Promise.all(roots.map((root) => fs.mkdir(root)))
+            await fs.mkdir(path.join(roots[0], "review"))
+            await write(roots[0], "review", "Initial")
+          })
+
+          const skill = yield* start(roots, tmp.path)
+          const watcher = yield* Watcher.Test
+          const file = path.join(roots[0], "review", "SKILL.md")
+          for (const revision of ["One", "Two", "Three", "Four"]) {
+            yield* Effect.promise(() => write(roots[0], "review", revision))
+            yield* emitAndWait({ type: "update", path: file })
+            expect((yield* skill.list()).find((item) => item.id === "review")?.description).toBe(revision)
+          }
+          expect((yield* watcher.subscriptions()).length).toBe(roots.length)
+        }),
+      ),
+    ),
+  )
+
   it.live("watches canonical files behind symlinked skills", () =>
     Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
       Effect.flatMap((tmp) =>
@@ -398,7 +423,6 @@ describe("ConfigSkillPlugin.Plugin", () => {
             { path: first, type: "directory", ignore: SkillScan.ignore.toSorted() },
             { path: source, type: "file" },
             { path: second, type: "directory", ignore: SkillScan.ignore.toSorted() },
-            { path: source, type: "file" },
           ])
         }),
       ),

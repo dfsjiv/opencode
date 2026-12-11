@@ -170,3 +170,9 @@
 
 - The **Skills** button above the chat input opens the folder picker directly. Existing registrations remain available across projects on the same server. Settings → Extensions → Skills lists registered folders and lets users remove them.
 - An isolated Electron development run verified that cancelling the picker preserved the remote server's folder list and that selecting a folder registered it while keeping the session in its original project directory. The app type check passed.
+
+## 2026-12-11 — Reuse skill watchers during hot reload
+
+- Skill rescans now retain subscriptions for unchanged directories and external skill files. A scan installs watches for newly discovered targets before it releases obsolete ones.
+- In two isolated Windows Electron development runs, the service loaded eight skill folders and picked up four consecutive saves to one skill. The service log recorded 40 watcher starts and 32 stops for those folders on the baseline, and 8 starts and 0 stops on the updated build during the same workload.
+- The core skill and folder suites passed all 14 tests, including repeated saves, symlink retargeting, and a missing folder appearing. The core type check passed. The measurements cover watcher churn. Full skill rescans still run, and process memory and CPU utilization were not measured.
